@@ -1,6 +1,27 @@
 {
-  "version": "2.12.1",
+  "version": "2.13.0",
   "releases": [
+    {
+      "version": "2.13.0",
+      "previousVersion": "2.12.1",
+      "releasedAt": "2026-12-05T10:53:47.194Z",
+      "title": "Student progress, work downloads and question references",
+      "changes": {
+        "new": [
+          "View all assigned students with profile avatars and gradual Pass, Merit and Distinction progress.",
+          "Download a student consolidation PowerPoint or a dated ZIP of unit reports and question evidence.",
+          "Add named web references to Essay and Theory questions as a student or reviewing teacher."
+        ],
+        "improved": [
+          "Keep clickable references beside their matching answer and teacher feedback or Learn First instructions in PowerPoint."
+        ],
+        "fixed": []
+      },
+      "source": {
+        "frontend": "bdc5b955787a80d636c6d062776a0539f6f05f17",
+        "backend": "18d695daee7ec5a7de71751073ada5a76ff283ff"
+      }
+    },
     {
       "version": "2.12.1",
       "previousVersion": "2.12.0",
