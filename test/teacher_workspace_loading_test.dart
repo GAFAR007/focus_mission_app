@@ -6,8 +6,8 @@
  * secondary responses must never overwrite a newly selected learner.
  * The all-student certification view must preserve status colours and handle
  * independent loading failures without changing the selected learner.
- * Roster buttons use saved work dates, school-configured half-terms and academic
- * years without changing certification totals or the three export actions.
+ * The ZIP period follows school-configured half-terms and academic years,
+ * independently of latest work updates and whole-certification totals.
  * HOW:
  * Use delayed HTTP fixtures to prove dependency waves, then pump the real
  * teacher screen with controllable supplemental responses.
@@ -412,28 +412,31 @@ class _CertificationOverviewApi extends _ControlledTeacherWorkspaceApi {
   }
 
   bool multipleUnits = false;
+  Completer<MarkedWorkExportOptions>? delayedArchiveOptions;
   final List<String> archiveScopes = [];
 
   @override
   Future<MarkedWorkExportOptions> fetchMarkedWorkExportOptions({
     required String token,
     required String studentId,
-  }) async => MarkedWorkExportOptions(
-    units: [
-      if (multipleUnits)
-        const MarkedWorkExportUnit(
-          id: 'unit-12',
-          title: 'Another unit',
-          unitNumber: 12,
-        ),
-      const MarkedWorkExportUnit(
-        id: 'unit-11',
-        title: 'Business Online',
-        unitNumber: 11,
-      ),
-    ],
-    calendars: calendars,
-  );
+  }) async => delayedArchiveOptions != null
+      ? delayedArchiveOptions!.future
+      : MarkedWorkExportOptions(
+          units: [
+            if (multipleUnits)
+              const MarkedWorkExportUnit(
+                id: 'unit-12',
+                title: 'Another unit',
+                unitNumber: 12,
+              ),
+            const MarkedWorkExportUnit(
+              id: 'unit-11',
+              title: 'Business Online',
+              unitNumber: 11,
+            ),
+          ],
+          calendars: calendars,
+        );
 
   @override
   Future<TaskFocusArchiveDownload> exportMarkedStudentWorkArchive({
@@ -682,7 +685,7 @@ void main() {
   );
   for (final width in [320.0, 1440.0]) {
     testWidgets(
-      'one-tap school half-terms combine with year, search and sort at $width',
+      'selected half-term scopes ZIPs and keeps late-marked learners reachable at $width',
       (tester) async {
         final api = _CertificationOverviewApi();
         await _pumpTeacherScreen(tester, api);
@@ -735,9 +738,6 @@ void main() {
         final alpha = find.byKey(
           const ValueKey('certification_student_student-a'),
         );
-        final beta = find.byKey(
-          const ValueKey('certification_student_student-b'),
-        );
         Future<void> tapVisible(Finder f) async {
           await _revealRosterControl(tester, f);
           await tester.tap(f);
@@ -783,7 +783,6 @@ void main() {
           return tester.widget(rows().first).key;
         }
 
-        expect(find.byKey(const Key('filter_student_updates')), findsNothing);
         for (final name in [
           'Autumn 1',
           'Autumn 2',
@@ -792,9 +791,20 @@ void main() {
           'Summer 1',
           'Summer 2',
         ]) {
+          await term(name);
           expect(
-            find.byKey(ValueKey('student_half_term_$name')),
+            find.text('2 of 2 assigned students'),
             findsOneWidget,
+            reason:
+                'Submission period must not hide students with later updates',
+          );
+          expect(
+            tester
+                .widget<ChoiceChip>(
+                  find.byKey(ValueKey('student_half_term_$name')),
+                )
+                .selected,
+            isTrue,
           );
         }
         expect(
@@ -806,35 +816,113 @@ void main() {
           await firstRowKey(),
           const ValueKey('certification_student_student-b'),
         );
-        await term('Autumn 1');
-        await _revealRosterControl(tester, beta);
-        expect(beta, findsOneWidget);
-        expect(alpha, findsNothing);
+        await choose('student_update_year_2026-2027', '2025-2026');
+        await term('Summer 1');
         await _revealRosterControl(
           tester,
           find.text(
-            'Autumn 1 · 2026-09-01 – 2026-10-23 · latest saved work update',
+            'Summer 1 · 2026-04-12 – 2026-05-28 · submitted and fully marked work only',
           ),
         );
+        expect(find.text('2 of 2 assigned students'), findsOneWidget);
+        await choose('student_update_year_2025-2026', '2026-2027');
+        await term('Autumn 1');
+        final button = find.byKey(const Key('certification_pdf_zip_student-a'));
+        await _revealRosterControl(tester, button);
         expect(
-          find.text(
-            'Autumn 1 · 2026-09-01 – 2026-10-23 · latest saved work update',
+          find.descendant(
+            of: button,
+            matching: find.text('Download Autumn 1 ZIP'),
           ),
           findsOneWidget,
         );
-        await term('Spring 1');
-        await _revealRosterControl(
-          tester,
-          find.text('No students match these filters.'),
+        // WHY: A late options response must retain the period clicked, even
+        // when the teacher switches to Autumn 2 while that request is pending.
+        final options = await api.fetchMarkedWorkExportOptions(
+          token: _session.token,
+          studentId: 'student-a',
         );
-        expect(find.text('No students match these filters.'), findsOneWidget);
-        await term('Summer 1');
-        await choose('student_update_year_2026-2027', '2025-2026');
+        api.delayedArchiveOptions = Completer<MarkedWorkExportOptions>();
+        await tester.tap(button);
+        await tester.pump();
+        await term('Autumn 2');
+        api.delayedArchiveOptions!.complete(options);
+        await tester.pump();
+        expect(api.archiveScopes, ['2026-2027/Autumn 1']);
+        expect(
+          find.byKey(const Key('marked_archive_half_term_2026-2027')),
+          findsNothing,
+          reason: 'A selected half-term must not be requested again',
+        );
+        api.archives['student-a']!.complete([0x50, 0x4b, 3, 4]);
+        await tester.pumpAndSettle();
+        api.archives.remove('student-a');
+        api.delayedArchiveOptions = null;
+        await _revealRosterControl(tester, button);
+        expect(
+          find.descendant(
+            of: button,
+            matching: find.text('Download Autumn 2 ZIP'),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(button);
+        await tester.pump();
+        expect(api.archiveScopes, ['2026-2027/Autumn 1', '2026-2027/Autumn 2']);
+        api.archives['student-a']!.complete([0x50, 0x4b, 3, 4]);
+        await tester.pumpAndSettle();
+        api.multipleUnits = true;
+        await _revealRosterControl(tester, button);
+        await tester.tap(button);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byKey(const Key('marked_archive_year')), findsNothing);
+        expect(
+          find.byKey(const Key('marked_archive_half_term_2026-2027')),
+          findsNothing,
+        );
+        final confirm = find.byKey(const Key('download_marked_archive'));
+        expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+        await tester.tap(find.byKey(const Key('marked_archive_unit')));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.text('Unit 11 - Business Online').last);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+        expect(
+          find.descendant(
+            of: confirm,
+            matching: find.text('Download Autumn 2 ZIP'),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        // WHY: Never export different dates from those the teacher saw.
+        api.delayedArchiveOptions = Completer<MarkedWorkExportOptions>()
+          ..complete(
+            MarkedWorkExportOptions(
+              units: options.units,
+              calendars: [
+                for (final c in options.calendars)
+                  SchoolReportingCalendar(
+                    academicYear: c.academicYear,
+                    revision: c.revision + 1,
+                    halfTerms: c.halfTerms,
+                  ),
+              ],
+            ),
+          );
+        await _revealRosterControl(tester, button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(api.archiveScopes.length, 2);
+        expect(
+          find.text(
+            'School dates changed. Refresh saved dates before downloading.',
+          ),
+          findsOneWidget,
+        );
         await _revealRosterControl(tester, alpha);
-        expect(alpha, findsOneWidget);
-        expect(beta, findsNothing);
-        expect(find.text('Last work update: 2026-04-12'), findsOneWidget);
-        // WHY: A December completion stamp must not replace the actual April save.
         expect(
           find.descendant(
             of: alpha,
@@ -842,96 +930,15 @@ void main() {
           ),
           findsOneWidget,
         );
-        for (final key in [
-          'certification_teacher_pdf_student-a',
-          'certification_download_student-a',
-          'certification_pdf_zip_student-a',
-        ]) {
-          expect(find.byKey(ValueKey(key)), findsOneWidget);
-        }
-        // WHY: ZIP submission dates remain explicitly selected, independent of roster update dates.
-        await tapVisible(
-          find.byKey(const ValueKey('certification_pdf_zip_student-a')),
-        );
-        expect(
-          tester
-              .widget<FilledButton>(
-                find.byKey(const Key('download_marked_archive')),
-              )
-              .onPressed,
-          isNull,
-        );
-        await tester.tap(find.text('Cancel'));
+        await _revealRosterControl(tester, find.byType(TextField));
+        await tester.enterText(find.byType(TextField), 'Alpha');
+        await tester.pumpAndSettle();
+        expect(find.text('1 of 2 assigned students'), findsOneWidget);
+        await tester.enterText(find.byType(TextField), '');
         await tester.pumpAndSettle();
         await tapVisible(find.byKey(const Key('student_half_term_all')));
         expect(find.text('2 of 2 assigned students'), findsOneWidget);
-        expect(
-          await firstRowKey(),
-          const ValueKey('certification_student_student-b'),
-        );
-        await choose('student_update_year_2025-2026', '2026-2027');
-        await term('Autumn 1');
-        await tester.ensureVisible(find.byType(TextField));
-        await tester.enterText(find.byType(TextField), 'Alpha');
-        await tester.pumpAndSettle();
-        // WHY: Finish editing before scrolling past the text-selection overlay.
-        FocusManager.instance.primaryFocus?.unfocus();
-        await tester.pumpAndSettle();
-        await _revealRosterControl(
-          tester,
-          find.text('No students match these filters.'),
-        );
-        expect(find.text('No students match these filters.'), findsOneWidget);
-        await _revealRosterControl(tester, find.byType(TextField));
-        await tester.enterText(find.byType(TextField), '');
-        await tester.pumpAndSettle();
-        await _revealRosterControl(tester, beta);
-        expect(beta, findsOneWidget);
-        // WHY: A holiday update must not leak into either neighbouring half-term.
-        await tester.tap(find.byTooltip('Close certificate progress'));
-        await tester.pumpAndSettle();
-        api.requests['student-a'] =
-            Completer<List<SubjectCertificationSummary>>()..complete([
-              _overviewCertification(
-                updatedAt: '2026-10-23T12:00:00Z',
-                updatedOn: '2026-10-23',
-              ),
-            ]);
-        api.requests['student-b'] =
-            Completer<List<SubjectCertificationSummary>>()..complete([
-              _overviewCertification(
-                updatedAt: '2026-10-26T12:00:00Z',
-                updatedOn: '2026-10-26',
-              ),
-            ]);
-        await tester.tap(find.text('Open students'));
-        await tester.pumpAndSettle();
-        await term('Autumn 1');
-        await _revealRosterControl(tester, alpha);
-        expect(alpha, findsOneWidget, reason: 'Inclusive end date');
-        expect(beta, findsNothing);
-        await term('Autumn 2');
-        await _revealRosterControl(
-          tester,
-          find.text('No students match these filters.'),
-        );
-        expect(find.text('No students match these filters.'), findsOneWidget);
-        await tester.tap(find.byTooltip('Close certificate progress'));
-        await tester.pumpAndSettle();
-        api.requests['student-b'] =
-            Completer<List<SubjectCertificationSummary>>();
-        await tester.tap(find.text('Open students'));
-        await tester.pump();
-        api.requests['student-b']!.completeError(
-          Exception('Synthetic unavailable activity'),
-        );
-        await tester.pumpAndSettle();
-        await term('Autumn 1');
-        expect(
-          find.text('2 of 2 assigned students'),
-          findsOneWidget,
-          reason: 'Unavailable work remains visible for retry',
-        );
+        expect(api.archivedStudents, ['student-a', 'student-a']);
         expect(tester.takeException(), isNull);
       },
     );
@@ -1073,7 +1080,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.text(
-          'No school half-term dates are configured. Ask school management to save them.',
+          'Set all six once: Management → School half-term dates. Then refresh saved dates here.',
         ),
         findsOneWidget,
       );
@@ -1087,6 +1094,21 @@ void main() {
         }
       }
       expect(find.text('2 of 2 assigned students'), findsOneWidget);
+      api.noCalendar = false;
+      await tester.tap(find.byKey(const Key('refresh_school_term_dates')));
+      await tester.pumpAndSettle();
+      for (final season in ['Autumn', 'Spring', 'Summer']) {
+        for (final part in [1, 2]) {
+          expect(
+            tester
+                .widget<ChoiceChip>(
+                  find.byKey(ValueKey('student_half_term_$season $part')),
+                )
+                .onSelected,
+            isNotNull,
+          );
+        }
+      }
     },
   );
 
@@ -1188,12 +1210,11 @@ void main() {
         );
         await tester.tap(find.byKey(const Key('student_half_term_Autumn 2')));
         await tester.pumpAndSettle();
-        expect(find.text('0 of 2 assigned students'), findsOneWidget);
-        await _revealRosterControl(
-          tester,
-          find.text('No students match these filters.'),
+        expect(
+          find.text('1 of 2 assigned students'),
+          findsOneWidget,
+          reason: 'ZIP period does not hide an objective-matching student',
         );
-        expect(find.text('No students match these filters.'), findsOneWidget);
         await choose('P20');
         expect(find.text('1 of 2 assigned students'), findsOneWidget);
         final search = find.widgetWithText(

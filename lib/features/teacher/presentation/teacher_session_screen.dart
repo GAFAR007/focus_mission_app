@@ -8717,24 +8717,6 @@ class _AllStudentCertificationDialogState
     return latest;
   }
 
-  bool _matchesUpdateTerm(StudentSummary student) {
-    if (_updateTerm == 'all') return true;
-    // WHY: Keep unavailable/loading rows visible rather than treating missing
-    // activity data as proof that a student has no work in the selected term.
-    if (_errors.contains(student.id) ||
-        !_certifications.containsKey(student.id)) {
-      return true;
-    }
-    final on = _latestWorkUpdate(student.id)?.latestWorkUpdatedOn;
-    if (on == null || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(on)) {
-      return false;
-    }
-    final period = _selectedHalfTerm;
-    return period != null &&
-        on.compareTo(period.startDate) >= 0 &&
-        on.compareTo(period.endDate) <= 0;
-  }
-
   List<String> get _availableObjectives => _orderedTaskCodes(
     {
       for (final summaries in _certifications.values)
@@ -8813,7 +8795,7 @@ class _AllStudentCertificationDialogState
 
   // WHAT: One-tap before/after-break buttons replace the separate Filter dialog.
   // WHY: All six periods remain discoverable, including missing school dates.
-  // HOW: Change only roster presentation; downloads retain their own scope.
+  // HOW: The chosen period scopes ZIPs; keep learners visible across marking dates.
   Widget _buildUpdateFilters(int visibleStudents) {
     final calendar = _selectedCalendar;
     final selected = _selectedHalfTerm;
@@ -8926,7 +8908,7 @@ class _AllStudentCertificationDialogState
           alignment: Alignment.centerLeft,
           child: ChoiceChip(
             key: const Key('student_half_term_all'),
-            label: const Text('All terms'),
+            label: const Text('Choose at download'),
             selected: _updateTerm == 'all',
             onSelected: (_) => setState(() => _updateTerm = 'all'),
           ),
@@ -8949,8 +8931,18 @@ class _AllStudentCertificationDialogState
           )
         else if (calendar == null)
           const Text(
-            'No school half-term dates are configured. Ask school management to save them.',
+            'Set all six once: Management → School half-term dates. Then refresh saved dates here.',
           ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: const Key('refresh_school_term_dates'),
+            onPressed: _calendarsLoading ? null : _loadReportingCalendars,
+            icon: const Icon(Icons.refresh_rounded),
+            label: const Text('Refresh saved dates'),
+          ),
+        ),
+        const Text('ZIP download period'),
         const SizedBox(height: 8),
         LayoutBuilder(
           builder: (context, constraints) {
@@ -9030,14 +9022,14 @@ class _AllStudentCertificationDialogState
         const SizedBox(height: 8),
         Text(
           selected == null
-              ? 'Latest saved work update · all dates'
-              : '${selected.name} · ${selected.startDate} – ${selected.endDate} · latest saved work update',
+              ? 'Choose a half-term here, or choose when downloading.'
+              : '${selected.name} · ${selected.startDate} – ${selected.endDate} · submitted and fully marked work only',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 8),
         if (_objective != 'all')
           Text(
-            'Showing $_objective · progress bars and totals show the whole certification. Downloads have their own scope.',
+            'Showing $_objective · progress bars and totals show the whole certification.',
           ),
         Text('$visibleStudents of ${_students.length} assigned students'),
       ],
@@ -9130,6 +9122,12 @@ class _AllStudentCertificationDialogState
 
   Future<void> _downloadArchive(StudentSummary student) async {
     if (_archiveDownloading.contains(student.id)) return;
+    // WHY: Freeze the clicked period before the options request; switching
+    // tabs while an export is pending must not change that export's dates.
+    final requestedYear = _academicYear;
+    final requestedHalfTerm = _updateTerm;
+    final requestedRevision = _selectedCalendar?.revision;
+
     setState(() {
       _archiveDownloading.add(student.id);
       _archiveErrors.remove(student.id);
@@ -9150,7 +9148,37 @@ class _AllStudentCertificationDialogState
           'No report units are available for this student in your assigned subjects.',
         );
       }
-      final selected = await _selectArchiveScope(student, options);
+      final calendar = options.calendars
+          .where((item) => item.academicYear == requestedYear)
+          .firstOrNull;
+      final halfTerm = calendar?.halfTerms
+          .where((item) => item.name == requestedHalfTerm)
+          .firstOrNull;
+      if (requestedHalfTerm != 'all' &&
+          (calendar == null || halfTerm == null)) {
+        throw const FocusMissionApiException(
+          'The selected school dates are no longer available. Refresh saved dates and choose a half-term again.',
+        );
+      }
+      // WHY: The dates shown when clicking must match the dates exported.
+      if (requestedHalfTerm != 'all' &&
+          calendar!.revision != requestedRevision) {
+        throw const FocusMissionApiException(
+          'School dates changed. Refresh saved dates before downloading.',
+        );
+      }
+      final selected = requestedHalfTerm != 'all' && options.units.length == 1
+          ? (
+              unitId: options.units.single.id,
+              calendar: calendar!,
+              halfTerm: halfTerm!,
+            )
+          : await _selectArchiveScope(
+              student,
+              options,
+              selectedCalendar: calendar,
+              selectedHalfTerm: halfTerm,
+            );
       if (selected == null || !mounted) return;
       final download = await widget.api.exportMarkedStudentWorkArchive(
         token: widget.session.token,
@@ -9196,13 +9224,16 @@ class _AllStudentCertificationDialogState
   >
   _selectArchiveScope(
     StudentSummary student,
-    MarkedWorkExportOptions options,
-  ) async {
+    MarkedWorkExportOptions options, {
+    SchoolReportingCalendar? selectedCalendar,
+    SchoolHalfTerm? selectedHalfTerm,
+  }) async {
     String? unitId = options.units.length == 1 ? options.units.first.id : null;
-    var calendar = options.calendars.first;
-    SchoolHalfTerm? halfTerm;
-    // WHY: This scope is independent of the roster's latest-update filter.
-    // Teachers explicitly select the submission period used by the ZIP.
+    var calendar = selectedCalendar ?? options.calendars.first;
+    SchoolHalfTerm? halfTerm = selectedHalfTerm;
+    final fixedPeriod = selectedHalfTerm != null;
+    // WHY: A chosen roster period cannot be silently changed in the unit dialog.
+    // With no shared period selected, retain the explicit year/half-term chooser.
     return showDialog<
       ({
         String unitId,
@@ -9242,52 +9273,56 @@ class _AllStudentCertificationDialogState
                   onChanged: (value) => update(() => unitId = value),
                 ),
                 const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  key: const Key('marked_archive_year'),
-                  initialValue: calendar.academicYear,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Academic year'),
-                  items: options.calendars
-                      .map(
-                        (item) => DropdownMenuItem(
-                          value: item.academicYear,
-                          child: Text(item.academicYear),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (value) => update(() {
-                    calendar = options.calendars.firstWhere(
-                      (item) => item.academicYear == value,
-                    );
-                    halfTerm = null;
-                  }),
-                ),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  key: ValueKey(
-                    'marked_archive_half_term_${calendar.academicYear}',
+                if (!fixedPeriod)
+                  DropdownButtonFormField<String>(
+                    key: const Key('marked_archive_year'),
+                    initialValue: calendar.academicYear,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Academic year',
+                    ),
+                    items: options.calendars
+                        .map(
+                          (item) => DropdownMenuItem(
+                            value: item.academicYear,
+                            child: Text(item.academicYear),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) => update(() {
+                      calendar = options.calendars.firstWhere(
+                        (item) => item.academicYear == value,
+                      );
+                      halfTerm = null;
+                    }),
                   ),
-                  initialValue: halfTerm?.name,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Half-term'),
-                  items: calendar.halfTerms
-                      .map(
-                        (item) => DropdownMenuItem(
-                          value: item.name,
-                          child: Text(item.name),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (value) => update(
-                    () => halfTerm = calendar.halfTerms.firstWhere(
-                      (item) => item.name == value,
+                const SizedBox(height: 16),
+                if (!fixedPeriod)
+                  DropdownButtonFormField<String>(
+                    key: ValueKey(
+                      'marked_archive_half_term_${calendar.academicYear}',
+                    ),
+                    initialValue: halfTerm?.name,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Half-term'),
+                    items: calendar.halfTerms
+                        .map(
+                          (item) => DropdownMenuItem(
+                            value: item.name,
+                            child: Text(item.name),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) => update(
+                      () => halfTerm = calendar.halfTerms.firstWhere(
+                        (item) => item.name == value,
+                      ),
                     ),
                   ),
-                ),
                 if (halfTerm != null) ...[
                   const SizedBox(height: 12),
                   Text(
-                    '${halfTerm!.startDate} to ${halfTerm!.endDate} inclusive (UK dates)',
+                    '${fixedPeriod ? '${calendar.academicYear} · ${halfTerm!.name} · ' : ''}${halfTerm!.startDate} to ${halfTerm!.endDate} inclusive (UK dates)',
                   ),
                 ],
                 const SizedBox(height: 12),
@@ -9311,7 +9346,9 @@ class _AllStudentCertificationDialogState
                       calendar: calendar,
                       halfTerm: halfTerm!,
                     )),
-              child: const Text('Download ZIP'),
+              child: Text(
+                fixedPeriod ? 'Download ${halfTerm!.name} ZIP' : 'Download ZIP',
+              ),
             ),
           ],
         ),
@@ -9524,6 +9561,8 @@ class _AllStudentCertificationDialogState
       label: Text(
         _archiveDownloading.contains(student.id)
             ? 'Preparing ZIP…'
+            : _selectedHalfTerm != null
+            ? 'Download ${_selectedHalfTerm!.name} ZIP'
             : 'Download Task Focus Report',
       ),
     );
@@ -9540,8 +9579,9 @@ class _AllStudentCertificationDialogState
           child: download,
         ),
         Tooltip(
-          message:
-              'Download submitted and marked work for one unit and school half-term',
+          message: _selectedHalfTerm == null
+              ? 'Choose a unit and half-term for submitted and marked work'
+              : 'Download only work submitted in ${_selectedHalfTerm!.name} and fully marked',
           child: archiveDownload,
         ),
       ],
@@ -9653,7 +9693,6 @@ class _AllStudentCertificationDialogState
           return '${student.name} ${student.yearGroup}'.toLowerCase().contains(
                 _query,
               ) &&
-              _matchesUpdateTerm(student) &&
               _matchesObjective(student);
         })
         .toList(growable: false);
@@ -9766,7 +9805,7 @@ class _AllStudentCertificationDialogState
                             child: Text(
                               _students.isEmpty
                                   ? _noTeacherStudentsMessage
-                                  : _updateTerm == 'all' && _objective == 'all'
+                                  : _objective == 'all'
                                   ? 'No students match your search.'
                                   : 'No students match these filters.',
                             ),

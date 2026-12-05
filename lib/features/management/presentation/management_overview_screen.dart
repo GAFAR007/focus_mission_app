@@ -6698,24 +6698,35 @@ class _SchoolReportingCalendarDialogState
     }
   }
 
-  Future<void> _pickDate(int index, bool start) async {
+  String _displayDate(String value) => value.isEmpty
+      ? 'Choose dates'
+      : '${value.substring(8, 10)}/${value.substring(5, 7)}/${value.substring(0, 4)}';
+
+  Future<void> _pickRange(int index) async {
     final term = _halfTerms[index];
     final year = int.parse(_year.substring(0, 4));
-    final value = start ? term.startDate : term.endDate;
-    final date = await showDatePicker(
+    final start = DateTime.tryParse(term.startDate);
+    final end = DateTime.tryParse(term.endDate);
+    final range = await showDateRangePicker(
       context: context,
-      initialDate: DateTime.tryParse(value) ?? DateTime(year, 8, 1),
+      helpText: '${term.name} · $_year',
+      saveText: 'Use dates',
+      initialDateRange: start != null && end != null
+          ? DateTimeRange(start: start, end: end)
+          : null,
       firstDate: DateTime(year, 8, 1),
       lastDate: DateTime(year + 1, 8, 31),
     );
-    if (date == null || !mounted) return;
-    final key =
+    if (range == null || !mounted) return;
+    String key(DateTime date) =>
         '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
     setState(() {
+      // WHY: One range updates both boundaries together; nothing is persisted
+      // until management explicitly saves all six school periods below.
       _halfTerms[index] = SchoolHalfTerm(
         name: term.name,
-        startDate: start ? key : term.startDate,
-        endDate: start ? term.endDate : key,
+        startDate: key(range.start),
+        endDate: key(range.end),
       );
       _error = null;
     });
@@ -6801,7 +6812,7 @@ class _SchoolReportingCalendarDialogState
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    'Use your school\'s actual dates. Start and end dates are included. Leave gaps for holidays.',
+                    'Set the six ranges below, then save all term dates once. They are reused for every student. Use actual school dates and leave gaps for holidays.',
                   ),
                   for (var index = 0; index < _halfTerms.length; index++)
                     Padding(
@@ -6814,29 +6825,16 @@ class _SchoolReportingCalendarDialogState
                             style: Theme.of(context).textTheme.titleSmall,
                           ),
                           const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              OutlinedButton(
-                                key: ValueKey('school_term_${index}_start'),
-                                onPressed: _saving
-                                    ? null
-                                    : () => _pickDate(index, true),
-                                child: Text(
-                                  'Start: ${_halfTerms[index].startDate.isEmpty ? 'Choose date' : _halfTerms[index].startDate}',
-                                ),
-                              ),
-                              OutlinedButton(
-                                key: ValueKey('school_term_${index}_end'),
-                                onPressed: _saving
-                                    ? null
-                                    : () => _pickDate(index, false),
-                                child: Text(
-                                  'End: ${_halfTerms[index].endDate.isEmpty ? 'Choose date' : _halfTerms[index].endDate}',
-                                ),
-                              ),
-                            ],
+                          OutlinedButton.icon(
+                            key: ValueKey('school_term_${index}_range'),
+                            onPressed: _saving ? null : () => _pickRange(index),
+                            icon: const Icon(Icons.date_range_rounded),
+                            label: Text(
+                              _halfTerms[index].startDate.isEmpty ||
+                                      _halfTerms[index].endDate.isEmpty
+                                  ? 'Set start and end dates'
+                                  : '${_displayDate(_halfTerms[index].startDate)} – ${_displayDate(_halfTerms[index].endDate)}',
+                            ),
                           ),
                         ],
                       ),
@@ -6868,7 +6866,7 @@ class _SchoolReportingCalendarDialogState
       FilledButton(
         key: const Key('save_school_calendar'),
         onPressed: _loading || _saving || _halfTerms.isEmpty ? null : _save,
-        child: Text(_saving ? 'Saving…' : 'Save dates'),
+        child: Text(_saving ? 'Saving…' : 'Save all term dates'),
       ),
     ],
   );

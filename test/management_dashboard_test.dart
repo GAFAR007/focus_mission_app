@@ -41,6 +41,7 @@ class _DashboardApi extends FocusMissionApi {
   int calendarSaves = 0;
   int calendarLoads = 0;
   int calendarRevision = 3;
+  List<SchoolHalfTerm>? savedCalendarTerms;
   String get calendarYear {
     final now = DateTime.now();
     final start = now.month >= 8 ? now.year : now.year - 1;
@@ -53,17 +54,23 @@ class _DashboardApi extends FocusMissionApi {
       SchoolReportingCalendar(
         academicYear: calendarYear,
         revision: calendarRevision,
-        halfTerms: [
-          for (final pair in <(String, String, String)>[
-            ('Autumn 1', '$start-09-01', '$start-10-23'),
-            ('Autumn 2', '$start-11-02', '$start-12-18'),
-            ('Spring 1', '${start + 1}-01-04', '${start + 1}-02-12'),
-            ('Spring 2', '${start + 1}-02-22', '${start + 1}-03-26'),
-            ('Summer 1', '${start + 1}-04-12', '${start + 1}-05-28'),
-            ('Summer 2', '${start + 1}-06-07', '${start + 1}-07-23'),
-          ])
-            SchoolHalfTerm(name: pair.$1, startDate: pair.$2, endDate: pair.$3),
-        ],
+        halfTerms:
+            savedCalendarTerms ??
+            [
+              for (final pair in <(String, String, String)>[
+                ('Autumn 1', '$start-09-01', '$start-10-23'),
+                ('Autumn 2', '$start-11-02', '$start-12-18'),
+                ('Spring 1', '${start + 1}-01-04', '${start + 1}-02-12'),
+                ('Spring 2', '${start + 1}-02-22', '${start + 1}-03-26'),
+                ('Summer 1', '${start + 1}-04-12', '${start + 1}-05-28'),
+                ('Summer 2', '${start + 1}-06-07', '${start + 1}-07-23'),
+              ])
+                SchoolHalfTerm(
+                  name: pair.$1,
+                  startDate: pair.$2,
+                  endDate: pair.$3,
+                ),
+            ],
       ),
     ];
   }
@@ -94,6 +101,8 @@ class _DashboardApi extends FocusMissionApi {
       );
     }
     calendarRevision++;
+    calendarMissing = false;
+    savedCalendarTerms = halfTerms.toList();
     return calendarPayload();
   }
 
@@ -319,14 +328,16 @@ void main() {
   testWidgets(
     'missing school calendar stays blank and cannot save incomplete dates',
     (tester) async {
-      final api = _DashboardApi()..calendarMissing = true;
+      final api = _DashboardApi()
+        ..calendarMissing = true
+        ..calendarRevision = 0;
       await _pump(tester, width: 1000, api: api);
       final open = find.byKey(const Key('school_half_term_dates'));
       await tester.ensureVisible(open);
       await tester.tap(open);
       await tester.pumpAndSettle();
-      expect(find.text('Start: Choose date'), findsNWidgets(6));
-      expect(find.text('End: Choose date'), findsNWidgets(6));
+      expect(find.text('Set start and end dates'), findsNWidgets(6));
+      expect(find.text('Save all term dates'), findsOneWidget);
       await tester.tap(find.byKey(const Key('save_school_calendar')));
       await tester.pumpAndSettle();
       expect(
@@ -334,13 +345,69 @@ void main() {
         findsOneWidget,
       );
       expect(api.calendarSaves, 0);
-      await tester.tap(find.byKey(const ValueKey('school_term_0_start')));
+      await tester.tap(find.byKey(const ValueKey('school_term_0_range')));
       await tester.pumpAndSettle();
-      expect(find.byType(DatePickerDialog), findsOneWidget);
+      expect(find.byType(DateRangePickerDialog), findsOneWidget);
+      await tester.tap(find.byTooltip('Switch to input'));
+      await tester.pumpAndSettle();
+      final year = api.calendarYear.substring(0, 4);
+      final fields = find.descendant(
+        of: find.byType(DateRangePickerDialog),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(fields.at(0), '09/01/$year');
+      await tester.enterText(fields.at(1), '10/23/$year');
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
-      expect(find.text('Start: Choose date'), findsNWidgets(5));
+      expect(find.text('01/09/$year – 23/10/$year'), findsOneWidget);
+      expect(find.text('Set start and end dates'), findsNWidgets(5));
+      expect(
+        api.calendarSaves,
+        0,
+        reason: 'Choosing a range does not auto-save school dates',
+      );
+      await tester.tap(find.byKey(const Key('save_school_calendar')));
+      await tester.pumpAndSettle();
+      expect(
+        api.calendarSaves,
+        0,
+        reason: 'All six ranges must be supplied before saving',
+      );
+      final remaining = api.calendarPayload().single.halfTerms;
+      for (var index = 1; index < remaining.length; index++) {
+        final range = find.byKey(ValueKey('school_term_${index}_range'));
+        await tester.ensureVisible(range);
+        await tester.tap(range);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Switch to input'));
+        await tester.pumpAndSettle();
+        final inputs = find.descendant(
+          of: find.byType(DateRangePickerDialog),
+          matching: find.byType(TextField),
+        );
+        String input(String date) =>
+            '${date.substring(5, 7)}/${date.substring(8, 10)}/${date.substring(0, 4)}';
+        await tester.enterText(inputs.at(0), input(remaining[index].startDate));
+        await tester.enterText(inputs.at(1), input(remaining[index].endDate));
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+      }
       expect(api.calendarSaves, 0);
+      await tester.tap(find.byKey(const Key('save_school_calendar')));
+      await tester.pumpAndSettle();
+      expect(api.calendarSaves, 1);
+      expect(api.savedCalendarTerms!.length, 6);
+      expect(api.savedCalendarTerms!.first.startDate, '$year-09-01');
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(open);
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('01/09/$year – 23/10/$year'),
+        findsOneWidget,
+        reason: 'Saved once and reused when the calendar is opened again',
+      );
       expect(tester.takeException(), isNull);
     },
   );
