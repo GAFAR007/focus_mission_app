@@ -1,6 +1,25 @@
 {
-  "version": "2.19.0",
+  "version": "2.19.1",
   "releases": [
+    {
+      "version": "2.19.1",
+      "previousVersion": "2.19.0",
+      "releasedAt": "2026-12-05T21:36:53.414Z",
+      "title": "Complete half-term ZIP reports",
+      "changes": {
+        "new": [],
+        "improved": [
+          "Task Focus ZIP PDFs match the saved result report style, with answer choices, highlighted answers, teacher feedback and the half-term on every page."
+        ],
+        "fixed": [
+          "Autumn 2 defaults start on 2 November 2026 so marked work from its first week is included."
+        ]
+      },
+      "source": {
+        "frontend": "c5333aeaf8e20646c7d0d36e17088cb9b1007436",
+        "backend": "8be5d80acd64170f7c62802276d8ebb75a960b71"
+      }
+    },
     {
       "version": "2.19.0",
       "previousVersion": "2.18.2",
