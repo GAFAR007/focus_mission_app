@@ -44,7 +44,7 @@ class _DashboardApi extends FocusMissionApi {
   List<SchoolHalfTerm>? savedCalendarTerms;
   String get calendarYear {
     final now = DateTime.now();
-    final start = now.month >= 8 ? now.year : now.year - 1;
+    final start = now.month >= 9 ? now.year : now.year - 1;
     return '$start-${start + 1}';
   }
 
@@ -325,6 +325,28 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+  testWidgets('management opens backend defaults and saves an override once', (
+    tester,
+  ) async {
+    final api = _DashboardApi()..calendarRevision = 0;
+    await _pump(tester, width: 1000, api: api);
+    final open = find.byKey(const Key('school_half_term_dates'));
+    await tester.ensureVisible(open);
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('England default · teaching plans and Essex calendar'),
+      findsOneWidget,
+    );
+    expect(find.text('Set start and end dates'), findsNothing);
+    expect(api.calendarSaves, 0);
+    await tester.tap(find.byKey(const Key('save_school_calendar')));
+    await tester.pumpAndSettle();
+    expect(api.calendarSaves, 1);
+    expect(api.calendarRevision, 1);
+    expect(find.text('School dates saved by management'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets(
     'missing school calendar stays blank and cannot save incomplete dates',
     (tester) async {

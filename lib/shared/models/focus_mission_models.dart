@@ -14,8 +14,8 @@
 import 'xp_journey.dart';
 import 'mission_display_name.dart';
 
-// WHY: Reporting dates are configured by school management, not inferred from
-// the learner's latest update or from fixed nationwide calendar assumptions.
+// WHY: Calendar dates come from the backend default or saved school override;
+// never infer export periods from a learner's latest update.
 class SchoolHalfTerm {
   const SchoolHalfTerm({
     required this.name,
@@ -46,6 +46,14 @@ class SchoolReportingCalendar {
   final String academicYear;
   final int revision;
   final List<SchoolHalfTerm> halfTerms;
+  // WHY: Revision zero is a default, never a fabricated management approval.
+  String get sourceLabel => revision > 0
+      ? 'School dates saved by management'
+      : academicYear == '2026-2027'
+      ? 'England default · teaching plans and Essex calendar'
+      : academicYear == '2027-2028'
+      ? 'England default · Essex calendar'
+      : 'Predicted England dates · management can adjust';
   factory SchoolReportingCalendar.fromJson(Map<String, dynamic> json) =>
       SchoolReportingCalendar(
         academicYear: json['academicYear'].toString(),

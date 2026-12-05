@@ -357,6 +357,7 @@ class _CertificationOverviewApi extends _ControlledTeacherWorkspaceApi {
         .future;
   }
 
+  int calendarRevision = 3;
   bool noCalendar = false;
   bool calendarFailure = false;
 
@@ -366,7 +367,7 @@ class _CertificationOverviewApi extends _ControlledTeacherWorkspaceApi {
           for (final year in [2026, 2025])
             SchoolReportingCalendar(
               academicYear: '$year-${year + 1}',
-              revision: 3,
+              revision: calendarRevision,
               halfTerms: [
                 SchoolHalfTerm(
                   name: 'Autumn 1',
@@ -449,7 +450,7 @@ class _CertificationOverviewApi extends _ControlledTeacherWorkspaceApi {
   }) async {
     expect(token, _session.token);
     expect(unitId, 'unit-11');
-    expect(calendarRevision, 3);
+    expect(calendarRevision, this.calendarRevision);
     archiveScopes.add('$academicYear/$halfTerm');
     archivedStudents.add(studentId);
     final bytes = await archives
@@ -608,6 +609,13 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Open roster'));
         await tester.pumpAndSettle();
+        // Choose-at-download remains available after the current term defaults.
+        await _revealRosterControl(
+          tester,
+          find.byKey(const Key('student_half_term_all')),
+        );
+        await tester.tap(find.byKey(const Key('student_half_term_all')));
+        await tester.pumpAndSettle();
         final button = find.byKey(
           const ValueKey('certification_pdf_zip_student-a'),
         );
@@ -651,6 +659,58 @@ void main() {
       },
     );
   }
+  testWidgets(
+    'default calendar enables all six periods and defaults to current half-term without a management save',
+    (tester) async {
+      final api = _CertificationOverviewApi()..calendarRevision = 0;
+      await _pumpTeacherScreen(tester, api);
+      api.supplementalByStudent['student-a']!.complete(
+        _supplementalFor('student-a', 'Ready'),
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const Key('view_all_students_certification')),
+      );
+      await tester.pump();
+      api.requests['student-a']!.complete([_overviewCertification()]);
+      api.requests['student-b']!.complete([]);
+      await tester.pumpAndSettle();
+      for (final season in ['Autumn', 'Spring', 'Summer']) {
+        for (final part in [1, 2]) {
+          final chip = find.byKey(ValueKey('student_half_term_$season $part'));
+          await _revealRosterControl(tester, chip);
+          expect(tester.widget<ChoiceChip>(chip).onSelected, isNotNull);
+        }
+      }
+      await _revealRosterControl(
+        tester,
+        find.byKey(const Key('student_half_term_Autumn 2')),
+      );
+      expect(
+        tester
+            .widget<ChoiceChip>(
+              find.byKey(const Key('student_half_term_Autumn 2')),
+            )
+            .selected,
+        isTrue,
+      );
+      expect(
+        find.text('England default · teaching plans and Essex calendar'),
+        findsOneWidget,
+      );
+      final download = find.byKey(const Key('certification_pdf_zip_student-a'));
+      await _revealRosterControl(tester, download);
+      expect(find.text('Download Autumn 2 ZIP'), findsWidgets);
+      await tester.tap(download);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(api.archiveScopes, ['2026-2027/Autumn 2']);
+      await tester.tap(find.byTooltip('Close certificate progress'));
+      await tester.pumpAndSettle();
+      api.archives['student-a']!.complete([80, 75, 3, 4]);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets(
     'missing school dates show management setup message without downloading',
     (tester) async {
@@ -1371,7 +1431,7 @@ void main() {
         for (final label in [
           'Teacher copy (PDF)',
           'Student copy (editable PPTX)',
-          'Download Task Focus Report',
+          'Download Autumn 2 ZIP',
         ]) {
           expect(
             find.descendant(of: row, matching: find.text(label)),
@@ -1473,6 +1533,12 @@ void main() {
       await tester.pump();
       api.requests['student-a']!.complete([_overviewCertification()]);
       api.requests['student-b']!.complete([]);
+      await tester.pump(const Duration(milliseconds: 400));
+      await _revealRosterControl(
+        tester,
+        find.byKey(const Key('student_half_term_all')),
+      );
+      await tester.tap(find.byKey(const Key('student_half_term_all')));
       await tester.pump(const Duration(milliseconds: 400));
       final alpha = find.byKey(
         const ValueKey('certification_pdf_zip_student-a'),

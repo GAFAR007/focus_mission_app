@@ -8750,7 +8750,7 @@ class _AllStudentCertificationDialogState
     return null;
   }
 
-  // WHAT: Load exact school half-term boundaries through the teacher read API.
+  // WHAT: Load backend default or saved school boundaries through the read API.
   // WHY: Holiday gaps and academic years cannot be inferred from month numbers.
   // HOW: Keep this independent of roster loading and never write calendar data.
   Future<void> _loadReportingCalendars() async {
@@ -8765,23 +8765,35 @@ class _AllStudentCertificationDialogState
       if (!mounted) return;
       calendars.sort((a, b) => b.academicYear.compareTo(a.academicYear));
       final today = DateTime.now().toIso8601String().substring(0, 10);
-      String? currentYear;
-      for (final calendar in calendars) {
-        final dates = calendar.halfTerms;
-        if (dates.isNotEmpty &&
-            dates.any((p) => p.startDate.compareTo(today) <= 0) &&
-            dates.any((p) => p.endDate.compareTo(today) >= 0)) {
-          currentYear = calendar.academicYear;
-          break;
-        }
-      }
+      // WHY: Holiday gaps still belong to the current academic year; do not
+      // jump to next year's defaults just because no teaching period is active.
+      final now = DateTime.now();
+      final start = now.month >= 9 ? now.year : now.year - 1;
+      final expectedYear = '$start-${start + 1}';
+      final currentYear = calendars.any((c) => c.academicYear == expectedYear)
+          ? expectedYear
+          : null;
+      final firstLoad = _academicYear == null;
       setState(() {
         _reportingCalendars = calendars;
         _academicYear = calendars.any((c) => c.academicYear == _academicYear)
             ? _academicYear
             : currentYear ??
                   (calendars.isEmpty ? null : calendars.first.academicYear);
-        if (_updateTerm != 'all' && _selectedHalfTerm == null) {
+        // WHY: New openings default to today's period. Refreshing dates keeps
+        // the teacher's explicit choice, including Choose at download.
+        if (firstLoad) {
+          _updateTerm =
+              _selectedCalendar?.halfTerms
+                  .where(
+                    (p) =>
+                        p.startDate.compareTo(today) <= 0 &&
+                        p.endDate.compareTo(today) >= 0,
+                  )
+                  .firstOrNull
+                  ?.name ??
+              'all';
+        } else if (_updateTerm != 'all' && _selectedHalfTerm == null) {
           _updateTerm = 'all';
         }
       });
@@ -8942,6 +8954,7 @@ class _AllStudentCertificationDialogState
             label: const Text('Refresh saved dates'),
           ),
         ),
+        if (calendar != null) Text(calendar.sourceLabel),
         const Text('ZIP download period'),
         const SizedBox(height: 8),
         LayoutBuilder(

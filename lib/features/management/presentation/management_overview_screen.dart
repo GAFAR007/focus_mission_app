@@ -6652,7 +6652,7 @@ class _SchoolReportingCalendarDialogState
   void initState() {
     super.initState();
     final now = DateTime.now();
-    final start = now.month >= 8 ? now.year : now.year - 1;
+    final start = now.month >= 9 ? now.year : now.year - 1;
     _year = '$start-${start + 1}';
     _load();
   }
@@ -6664,7 +6664,7 @@ class _SchoolReportingCalendarDialogState
       if (calendar.academicYear == year) saved = calendar;
     }
     _revision = saved?.revision ?? 0;
-    // WHY: New academic years start blank; the school supplies actual dates.
+    // WHY: Backend defaults fill new years; saved management overrides win.
     _halfTerms =
         saved?.halfTerms.toList() ??
         names
@@ -6806,11 +6806,11 @@ class _SchoolReportingCalendarDialogState
                       labelText: 'Academic year',
                     ),
                     items: [
-                      for (var year = 2098; year >= 2000; year--)
-                        DropdownMenuItem(
-                          value: '$year-${year + 1}',
-                          child: Text('$year-${year + 1}'),
-                        ),
+                      for (final year in {
+                        ..._calendars.map((c) => c.academicYear),
+                        _year,
+                      }.toList()..sort((a, b) => b.compareTo(a)))
+                        DropdownMenuItem(value: year, child: Text(year)),
                     ],
                     onChanged: _saving
                         ? null
@@ -6821,7 +6821,14 @@ class _SchoolReportingCalendarDialogState
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    'Set the six ranges below, then save all term dates once. They are reused for every student. Use actual school dates and leave gaps for holidays.',
+                    'Dates apply to all students, including Years 8–11. Adjust the six ranges if needed, then save once. Saved school dates stay in place.',
+                  ),
+                  Text(
+                    _calendars
+                            .where((c) => c.academicYear == _year)
+                            .firstOrNull
+                            ?.sourceLabel ??
+                        'School dates not configured',
                   ),
                   for (var index = 0; index < _halfTerms.length; index++)
                     Padding(
