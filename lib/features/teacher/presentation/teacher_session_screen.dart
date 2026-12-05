@@ -95,7 +95,7 @@ String _formatTeacherMissionDate(String? value) {
   }
   final month = parsed.month.toString().padLeft(2, '0');
   final day = parsed.day.toString().padLeft(2, '0');
-  return '${parsed.year}-$month-$day';
+  return '$day/$month/${parsed.year}';
 }
 
 class TeacherSessionScreen extends StatefulWidget {
@@ -9023,7 +9023,7 @@ class _AllStudentCertificationDialogState
         Text(
           selected == null
               ? 'Choose a half-term here, or choose when downloading.'
-              : '${selected.name} · ${selected.startDate} – ${selected.endDate} · submitted and fully marked work only',
+              : '${selected.name} · ${_formatTeacherMissionDate(selected.startDate)} – ${_formatTeacherMissionDate(selected.endDate)} · fully marked in this half-term',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 8),
@@ -9322,12 +9322,12 @@ class _AllStudentCertificationDialogState
                 if (halfTerm != null) ...[
                   const SizedBox(height: 12),
                   Text(
-                    '${fixedPeriod ? '${calendar.academicYear} · ${halfTerm!.name} · ' : ''}${halfTerm!.startDate} to ${halfTerm!.endDate} inclusive (UK dates)',
+                    '${fixedPeriod ? '${calendar.academicYear} · ${halfTerm!.name} · ' : ''}${_formatTeacherMissionDate(halfTerm!.startDate)} to ${_formatTeacherMissionDate(halfTerm!.endDate)} inclusive (UK dates)',
                   ),
                 ],
                 const SizedBox(height: 12),
                 const Text(
-                  'Only work submitted in this half-term and fully marked is included.',
+                  'Only submitted work fully marked in this half-term is included. Both dates appear in the reports.',
                 ),
               ],
             ),
@@ -9498,7 +9498,7 @@ class _AllStudentCertificationDialogState
                 Text(student.yearGroup, style: mutedStyle),
               Text(
                 _latestWorkUpdate(student.id)?.latestWorkUpdatedOn != null
-                    ? 'Last work update: ${_latestWorkUpdate(student.id)!.latestWorkUpdatedOn}'
+                    ? 'Last work update: ${_formatTeacherMissionDate(_latestWorkUpdate(student.id)!.latestWorkUpdatedOn)}'
                     : 'Last work update unavailable',
                 style: mutedStyle,
               ),
@@ -9581,7 +9581,7 @@ class _AllStudentCertificationDialogState
         Tooltip(
           message: _selectedHalfTerm == null
               ? 'Choose a unit and half-term for submitted and marked work'
-              : 'Download only work submitted in ${_selectedHalfTerm!.name} and fully marked',
+              : 'Download only submitted work fully marked in ${_selectedHalfTerm!.name}',
           child: archiveDownload,
         ),
       ],

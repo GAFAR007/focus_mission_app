@@ -19,6 +19,7 @@
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import '../../../shared/widgets/pong_access_panel.dart';
 
 import '../../../core/constants/app_palette.dart';
@@ -6711,6 +6712,14 @@ class _SchoolReportingCalendarDialogState
       context: context,
       helpText: '${term.name} · $_year',
       saveText: 'Use dates',
+      // WHY: Management enters UK dates even when the browser uses US English.
+      // Override this picker only; persisted calendar dates remain ISO keys.
+      builder: (context, child) => Localizations.override(
+        context: context,
+        locale: const Locale('en', 'GB'),
+        delegates: const [GlobalMaterialLocalizations.delegate],
+        child: child!,
+      ),
       initialDateRange: start != null && end != null
           ? DateTimeRange(start: start, end: end)
           : null,

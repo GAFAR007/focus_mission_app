@@ -355,8 +355,8 @@ void main() {
         of: find.byType(DateRangePickerDialog),
         matching: find.byType(TextField),
       );
-      await tester.enterText(fields.at(0), '09/01/$year');
-      await tester.enterText(fields.at(1), '10/23/$year');
+      await tester.enterText(fields.at(0), '01/09/$year');
+      await tester.enterText(fields.at(1), '23/10/$year');
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
       expect(find.text('01/09/$year – 23/10/$year'), findsOneWidget);
@@ -386,7 +386,7 @@ void main() {
           matching: find.byType(TextField),
         );
         String input(String date) =>
-            '${date.substring(5, 7)}/${date.substring(8, 10)}/${date.substring(0, 4)}';
+            '${date.substring(8, 10)}/${date.substring(5, 7)}/${date.substring(0, 4)}';
         await tester.enterText(inputs.at(0), input(remaining[index].startDate));
         await tester.enterText(inputs.at(1), input(remaining[index].endDate));
         await tester.tap(find.text('OK'));

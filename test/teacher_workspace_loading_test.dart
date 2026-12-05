@@ -635,7 +635,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
         expect(tester.widget<FilledButton>(download).onPressed, isNotNull);
         expect(
-          find.text('2026-09-01 to 2026-10-23 inclusive (UK dates)'),
+          find.text('01/09/2026 to 23/10/2026 inclusive (UK dates)'),
           findsOneWidget,
         );
         await tester.tap(find.byKey(const Key('marked_archive_year')));
@@ -821,7 +821,7 @@ void main() {
         await _revealRosterControl(
           tester,
           find.text(
-            'Summer 1 · 2026-04-12 – 2026-05-28 · submitted and fully marked work only',
+            'Summer 1 · 12/04/2026 – 28/05/2026 · fully marked in this half-term',
           ),
         );
         expect(find.text('2 of 2 assigned students'), findsOneWidget);
@@ -1925,7 +1925,7 @@ void main() {
       );
       expect(
         tester.widget<Tooltip>(passedTooltip).message,
-        'Theory and Assessment A passed.\nCompleted: 2026-12-01',
+        'Theory and Assessment A passed.\nCompleted: 01/12/2026',
       );
       await tester.scrollUntilVisible(
         find.text('No certification objectives set yet.'),
@@ -2726,7 +2726,7 @@ void main() {
     await tester.ensureVisible(date);
     await tester.tap(date);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('2026-11-18').last);
+    await tester.tap(find.text('18/11/2026').last);
     await tester.pumpAndSettle();
     for (final key in [
       'result_task_filter_p1',
