@@ -1,6 +1,25 @@
 {
-  "version": "2.13.0",
+  "version": "2.14.0",
   "releases": [
+    {
+      "version": "2.14.0",
+      "previousVersion": "2.13.0",
+      "releasedAt": "2026-12-05T11:15:13.429Z",
+      "title": "Editable student PowerPoint copies",
+      "changes": {
+        "new": [
+          "Download an editable student PowerPoint from Task Focus reports and student Essay or Theory results."
+        ],
+        "improved": [
+          "Edit original answers and add improvements while keeping feedback, Learn First instructions and clickable references in separate removable sections."
+        ],
+        "fixed": []
+      },
+      "source": {
+        "frontend": "0385abbd4730fc287d1715fc8a5c0003ae2c046c",
+        "backend": "67fbe3527f1dc1d9a46ee694cef082b08982beca"
+      }
+    },
     {
       "version": "2.13.0",
       "previousVersion": "2.12.1",
