@@ -36,6 +36,67 @@ class _DashboardApi extends FocusMissionApi {
   bool withSecondStudent = false;
   _DashboardApi({this.empty = false});
 
+  bool calendarMissing = false;
+  bool calendarConflict = false;
+  int calendarSaves = 0;
+  int calendarLoads = 0;
+  int calendarRevision = 3;
+  String get calendarYear {
+    final now = DateTime.now();
+    final start = now.month >= 8 ? now.year : now.year - 1;
+    return '$start-${start + 1}';
+  }
+
+  List<SchoolReportingCalendar> calendarPayload() {
+    final start = int.parse(calendarYear.substring(0, 4));
+    return [
+      SchoolReportingCalendar(
+        academicYear: calendarYear,
+        revision: calendarRevision,
+        halfTerms: [
+          for (final pair in <(String, String, String)>[
+            ('Autumn 1', '$start-09-01', '$start-10-23'),
+            ('Autumn 2', '$start-11-02', '$start-12-18'),
+            ('Spring 1', '${start + 1}-01-04', '${start + 1}-02-12'),
+            ('Spring 2', '${start + 1}-02-22', '${start + 1}-03-26'),
+            ('Summer 1', '${start + 1}-04-12', '${start + 1}-05-28'),
+            ('Summer 2', '${start + 1}-06-07', '${start + 1}-07-23'),
+          ])
+            SchoolHalfTerm(name: pair.$1, startDate: pair.$2, endDate: pair.$3),
+        ],
+      ),
+    ];
+  }
+
+  @override
+  Future<List<SchoolReportingCalendar>> fetchSchoolReportingCalendars({
+    required String token,
+  }) async {
+    calendarLoads++;
+    return calendarMissing ? [] : calendarPayload();
+  }
+
+  @override
+  Future<List<SchoolReportingCalendar>> saveSchoolReportingCalendar({
+    required String token,
+    required String academicYear,
+    required int expectedRevision,
+    required List<SchoolHalfTerm> halfTerms,
+  }) async {
+    expect(token, _session.token);
+    expect(academicYear, calendarYear);
+    expect(expectedRevision, calendarRevision);
+    expect(halfTerms.length, 6);
+    calendarSaves++;
+    if (calendarConflict) {
+      throw const FocusMissionApiException(
+        'School dates changed. Reload the calendar and try again.',
+      );
+    }
+    calendarRevision++;
+    return calendarPayload();
+  }
+
   @override
   Future<MentorWorkspaceData> loadMentorWorkspace({
     required AuthSession mentorSession,
@@ -207,6 +268,82 @@ Future<void> _pump(
 }
 
 void main() {
+  for (final width in [320.0, 1440.0]) {
+    testWidgets('management configures all six school half-terms at $width', (
+      tester,
+    ) async {
+      final api = _DashboardApi();
+      await _pump(tester, width: width, api: api);
+      final open = find.byKey(const Key('school_half_term_dates'));
+      await tester.ensureVisible(open);
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      expect(api.calendarLoads, 1);
+      final dialog = find.byType(AlertDialog);
+      final content = tester.widget<AlertDialog>(dialog).content!;
+      // WHY: Every period is present even when the dialog scrolls on phones.
+      for (final name in [
+        'Autumn 1',
+        'Autumn 2',
+        'Spring 1',
+        'Spring 2',
+        'Summer 1',
+        'Summer 2',
+      ]) {
+        expect(
+          find.descendant(of: dialog, matching: find.text(name)),
+          findsOneWidget,
+        );
+      }
+      expect(content, isA<SizedBox>());
+      api.calendarConflict = true;
+      await tester.tap(find.byKey(const Key('save_school_calendar')));
+      await tester.pumpAndSettle();
+      expect(api.calendarSaves, 1);
+      expect(
+        find.text('School dates changed. Reload the calendar and try again.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Reload'));
+      await tester.pumpAndSettle();
+      expect(api.calendarLoads, 2);
+      api.calendarConflict = false;
+      await tester.tap(find.byKey(const Key('save_school_calendar')));
+      await tester.pumpAndSettle();
+      expect(api.calendarRevision, 4);
+      expect(api.calendarSaves, 2);
+      expect(find.text('School half-term dates saved.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+  testWidgets(
+    'missing school calendar stays blank and cannot save incomplete dates',
+    (tester) async {
+      final api = _DashboardApi()..calendarMissing = true;
+      await _pump(tester, width: 1000, api: api);
+      final open = find.byKey(const Key('school_half_term_dates'));
+      await tester.ensureVisible(open);
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      expect(find.text('Start: Choose date'), findsNWidgets(6));
+      expect(find.text('End: Choose date'), findsNWidgets(6));
+      await tester.tap(find.byKey(const Key('save_school_calendar')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Set start and end dates for all six half-terms.'),
+        findsOneWidget,
+      );
+      expect(api.calendarSaves, 0);
+      await tester.tap(find.byKey(const ValueKey('school_term_0_start')));
+      await tester.pumpAndSettle();
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.text('Start: Choose date'), findsNWidgets(5));
+      expect(api.calendarSaves, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets(
     'management results combine existing subject/date with task/type',
     (tester) async {

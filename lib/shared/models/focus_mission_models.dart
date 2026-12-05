@@ -14,6 +14,100 @@
 import 'xp_journey.dart';
 import 'mission_display_name.dart';
 
+// WHY: Reporting dates are configured by school management, not inferred from
+// the learner's latest update or from fixed nationwide calendar assumptions.
+class SchoolHalfTerm {
+  const SchoolHalfTerm({
+    required this.name,
+    required this.startDate,
+    required this.endDate,
+  });
+  final String name;
+  final String startDate;
+  final String endDate;
+  factory SchoolHalfTerm.fromJson(Map<String, dynamic> json) => SchoolHalfTerm(
+    name: json['name'].toString(),
+    startDate: json['startDate'].toString(),
+    endDate: json['endDate'].toString(),
+  );
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'startDate': startDate,
+    'endDate': endDate,
+  };
+}
+
+class SchoolReportingCalendar {
+  const SchoolReportingCalendar({
+    required this.academicYear,
+    required this.revision,
+    required this.halfTerms,
+  });
+  final String academicYear;
+  final int revision;
+  final List<SchoolHalfTerm> halfTerms;
+  factory SchoolReportingCalendar.fromJson(Map<String, dynamic> json) =>
+      SchoolReportingCalendar(
+        academicYear: json['academicYear'].toString(),
+        revision: (json['revision'] as num).toInt(),
+        halfTerms: (json['halfTerms'] as List)
+            .map(
+              (item) => SchoolHalfTerm.fromJson(
+                Map<String, dynamic>.from(item as Map),
+              ),
+            )
+            .toList(),
+      );
+}
+
+class MarkedWorkExportUnit {
+  const MarkedWorkExportUnit({
+    required this.id,
+    required this.title,
+    this.unitNumber,
+  });
+  final String id;
+  final String title;
+  final int? unitNumber;
+  String get label =>
+      '${unitNumber == null ? 'Unit number not assigned' : 'Unit $unitNumber'} - $title';
+  factory MarkedWorkExportUnit.fromJson(Map<String, dynamic> json) =>
+      MarkedWorkExportUnit(
+        id: json['id'].toString(),
+        title: json['title'].toString(),
+        unitNumber: (json['unitNumber'] as num?)?.toInt(),
+      );
+}
+
+class MarkedWorkExportOptions {
+  const MarkedWorkExportOptions({required this.units, required this.calendars});
+  final List<MarkedWorkExportUnit> units;
+  final List<SchoolReportingCalendar> calendars;
+  factory MarkedWorkExportOptions.fromJson(Map<String, dynamic> json) =>
+      MarkedWorkExportOptions(
+        units: (json['units'] as List? ?? [])
+            .map(
+              (item) => MarkedWorkExportUnit.fromJson(
+                Map<String, dynamic>.from(item as Map),
+              ),
+            )
+            .toList(),
+        calendars: (json['calendars'] as List? ?? [])
+            .map(
+              (item) => SchoolReportingCalendar.fromJson(
+                Map<String, dynamic>.from(item as Map),
+              ),
+            )
+            .toList(),
+      );
+}
+
+class TaskFocusArchiveDownload {
+  const TaskFocusArchiveDownload({required this.bytes, required this.fileName});
+  final List<int> bytes;
+  final String fileName;
+}
+
 class AppUser {
   const AppUser({
     required this.id,

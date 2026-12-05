@@ -14,6 +14,7 @@
  * Compact two-column summaries open the existing tools on demand; the
  * timetable retains its existing layout and behaviour. Navy headers, solid
  * surfaces and status accents provide the approved management visual hierarchy.
+ * Management configures the school's six half-term reporting date ranges.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
@@ -1889,6 +1890,18 @@ class _ManagementOverviewScreenState extends State<ManagementOverviewScreen> {
                       ),
                       icon: const Icon(Icons.school_outlined, size: 16),
                       label: const Text('Teacher subjects'),
+                    ),
+                    OutlinedButton.icon(
+                      key: const Key('school_half_term_dates'),
+                      onPressed: () => showDialog<void>(
+                        context: context,
+                        builder: (_) => _SchoolReportingCalendarDialog(
+                          api: _api,
+                          token: _session.token,
+                        ),
+                      ),
+                      icon: const Icon(Icons.date_range_rounded, size: 16),
+                      label: const Text('School half-term dates'),
                     ),
                     if (_showManagementInbox)
                       TextButton(
@@ -6601,6 +6614,263 @@ class _ManagementDashboardGrid extends StatelessWidget {
         ],
       );
     },
+  );
+}
+
+class _SchoolReportingCalendarDialog extends StatefulWidget {
+  const _SchoolReportingCalendarDialog({
+    required this.api,
+    required this.token,
+  });
+  final FocusMissionApi api;
+  final String token;
+  @override
+  State<_SchoolReportingCalendarDialog> createState() =>
+      _SchoolReportingCalendarDialogState();
+}
+
+class _SchoolReportingCalendarDialogState
+    extends State<_SchoolReportingCalendarDialog> {
+  static const names = [
+    'Autumn 1',
+    'Autumn 2',
+    'Spring 1',
+    'Spring 2',
+    'Summer 1',
+    'Summer 2',
+  ];
+  late String _year;
+  List<SchoolReportingCalendar> _calendars = [];
+  List<SchoolHalfTerm> _halfTerms = [];
+  int _revision = 0;
+  bool _loading = true;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    final start = now.month >= 8 ? now.year : now.year - 1;
+    _year = '$start-${start + 1}';
+    _load();
+  }
+
+  void _selectYear(String year) {
+    _year = year;
+    SchoolReportingCalendar? saved;
+    for (final calendar in _calendars) {
+      if (calendar.academicYear == year) saved = calendar;
+    }
+    _revision = saved?.revision ?? 0;
+    // WHY: New academic years start blank; the school supplies actual dates.
+    _halfTerms =
+        saved?.halfTerms.toList() ??
+        names
+            .map(
+              (name) => SchoolHalfTerm(name: name, startDate: '', endDate: ''),
+            )
+            .toList();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final calendars = await widget.api.fetchSchoolReportingCalendars(
+        token: widget.token,
+      );
+      if (!mounted) return;
+      setState(() {
+        _calendars = calendars;
+        _selectYear(_year);
+        _loading = false;
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = error.toString();
+        });
+      }
+    }
+  }
+
+  Future<void> _pickDate(int index, bool start) async {
+    final term = _halfTerms[index];
+    final year = int.parse(_year.substring(0, 4));
+    final value = start ? term.startDate : term.endDate;
+    final date = await showDatePicker(
+      context: context,
+      initialDate: DateTime.tryParse(value) ?? DateTime(year, 8, 1),
+      firstDate: DateTime(year, 8, 1),
+      lastDate: DateTime(year + 1, 8, 31),
+    );
+    if (date == null || !mounted) return;
+    final key =
+        '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+    setState(() {
+      _halfTerms[index] = SchoolHalfTerm(
+        name: term.name,
+        startDate: start ? key : term.startDate,
+        endDate: start ? term.endDate : key,
+      );
+      _error = null;
+    });
+  }
+
+  Future<void> _save() async {
+    if (_halfTerms.any(
+      (term) => term.startDate.isEmpty || term.endDate.isEmpty,
+    )) {
+      setState(
+        () => _error = 'Set start and end dates for all six half-terms.',
+      );
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final calendars = await widget.api.saveSchoolReportingCalendar(
+        token: widget.token,
+        academicYear: _year,
+        expectedRevision: _revision,
+        halfTerms: _halfTerms,
+      );
+      if (!mounted) return;
+      setState(() {
+        _calendars = calendars;
+        _selectYear(_year);
+        _saving = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('School half-term dates saved.')),
+      );
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = error.toString();
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('School half-term dates'),
+    scrollable: true,
+    content: SizedBox(
+      width: 520,
+      child: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_halfTerms.isEmpty)
+                  OutlinedButton(
+                    onPressed: _load,
+                    child: const Text('Retry loading school dates'),
+                  )
+                else ...[
+                  DropdownButtonFormField<String>(
+                    key: const Key('school_calendar_year'),
+                    initialValue: _year,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Academic year',
+                    ),
+                    items: [
+                      for (var year = 2098; year >= 2000; year--)
+                        DropdownMenuItem(
+                          value: '$year-${year + 1}',
+                          child: Text('$year-${year + 1}'),
+                        ),
+                    ],
+                    onChanged: _saving
+                        ? null
+                        : (value) => setState(() {
+                            _selectYear(value!);
+                            _error = null;
+                          }),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Use your school\'s actual dates. Start and end dates are included. Leave gaps for holidays.',
+                  ),
+                  for (var index = 0; index < _halfTerms.length; index++)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            _halfTerms[index].name,
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              OutlinedButton(
+                                key: ValueKey('school_term_${index}_start'),
+                                onPressed: _saving
+                                    ? null
+                                    : () => _pickDate(index, true),
+                                child: Text(
+                                  'Start: ${_halfTerms[index].startDate.isEmpty ? 'Choose date' : _halfTerms[index].startDate}',
+                                ),
+                              ),
+                              OutlinedButton(
+                                key: ValueKey('school_term_${index}_end'),
+                                onPressed: _saving
+                                    ? null
+                                    : () => _pickDate(index, false),
+                                child: Text(
+                                  'End: ${_halfTerms[index].endDate.isEmpty ? 'Choose date' : _halfTerms[index].endDate}',
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text(
+                      _error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Close'),
+      ),
+      if (_halfTerms.isNotEmpty)
+        TextButton(
+          onPressed: _saving ? null : _load,
+          child: const Text('Reload'),
+        ),
+      FilledButton(
+        key: const Key('save_school_calendar'),
+        onPressed: _loading || _saving || _halfTerms.isEmpty ? null : _save,
+        child: Text(_saving ? 'Saving…' : 'Save dates'),
+      ),
+    ],
   );
 }
 

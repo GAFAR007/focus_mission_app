@@ -8,7 +8,8 @@
  * consistent across screens.
  * HOW:
  * Send authenticated JSON requests to the Express API and decode the responses
- * into typed frontend models.
+ * into typed frontend models. School calendars and marked-work archives retain
+ * server-owned dates, revisions and exact download filenames.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
@@ -2815,6 +2816,127 @@ class FocusMissionApi {
       );
     }
     return response.bodyBytes;
+  }
+
+  Future<List<SchoolReportingCalendar>> fetchSchoolReportingCalendars({
+    required String token,
+  }) async {
+    final json = await _requestJson(
+      'GET',
+      '/management/school-reporting-calendars',
+      token: token,
+    );
+    return (json['calendars'] as List)
+        .map(
+          (item) => SchoolReportingCalendar.fromJson(
+            Map<String, dynamic>.from(item as Map),
+          ),
+        )
+        .toList();
+  }
+
+  Future<List<SchoolReportingCalendar>> saveSchoolReportingCalendar({
+    required String token,
+    required String academicYear,
+    required int expectedRevision,
+    required List<SchoolHalfTerm> halfTerms,
+  }) async {
+    final json = await _requestJson(
+      'PUT',
+      '/management/school-reporting-calendars/${Uri.encodeComponent(academicYear)}',
+      token: token,
+      body: {
+        'expectedRevision': expectedRevision,
+        'halfTerms': halfTerms.map((item) => item.toJson()).toList(),
+      },
+    );
+    return (json['calendars'] as List)
+        .map(
+          (item) => SchoolReportingCalendar.fromJson(
+            Map<String, dynamic>.from(item as Map),
+          ),
+        )
+        .toList();
+  }
+
+  Future<MarkedWorkExportOptions> fetchMarkedWorkExportOptions({
+    required String token,
+    required String studentId,
+  }) async {
+    return MarkedWorkExportOptions.fromJson(
+      await _requestJson(
+        'GET',
+        '/teacher/students/${Uri.encodeComponent(studentId)}/marked-work-options',
+        token: token,
+      ),
+    );
+  }
+
+  Future<TaskFocusArchiveDownload> exportMarkedStudentWorkArchive({
+    required String token,
+    required String studentId,
+    required String unitId,
+    required String academicYear,
+    required String halfTerm,
+    required int calendarRevision,
+  }) async {
+    final query = Uri(
+      queryParameters: {
+        'unitId': unitId,
+        'academicYear': academicYear,
+        'halfTerm': halfTerm,
+        'calendarRevision': '$calendarRevision',
+      },
+    ).query;
+    final response = await _client.get(
+      Uri.parse(
+        '${ApiConfig.baseUrl}/teacher/students/${Uri.encodeComponent(studentId)}/marked-task-focus-work.zip?$query',
+      ),
+      headers: {'Authorization': 'Bearer $token'},
+    );
+    if (response.statusCode != 200) {
+      var message =
+          'The Task Focus report could not be prepared. Please retry.';
+      try {
+        message =
+            (jsonDecode(response.body) as Map<String, dynamic>)['message']
+                ?.toString() ??
+            message;
+      } catch (_) {
+        /* Proxy errors may not be JSON. */
+      }
+      throw FocusMissionApiException(message);
+    }
+    // WHY: The server owns the actual download date and unit/half-term filename.
+    // Refuse a missing header or invalid bytes instead of saving a guessed ZIP.
+    String? fileName;
+    try {
+      final encoded = RegExp(
+        r"filename\*=UTF-8''([^;]+)",
+        caseSensitive: false,
+      ).firstMatch(response.headers['content-disposition'] ?? '')?.group(1);
+      if (encoded != null) fileName = Uri.decodeComponent(encoded);
+    } catch (_) {
+      /* An invalid header must not become a local path. */
+    }
+    if (response.headers['content-type']?.split(';').first.trim() !=
+            'application/zip' ||
+        response.bodyBytes.length < 4 ||
+        response.bodyBytes[0] != 0x50 ||
+        response.bodyBytes[1] != 0x4b ||
+        response.bodyBytes[2] != 3 ||
+        response.bodyBytes[3] != 4 ||
+        fileName == null ||
+        !fileName.endsWith('.zip') ||
+        RegExp(r'[\\/\x00-\x1f\x7f]').hasMatch(fileName)) {
+      throw const FocusMissionApiException(
+        'The Task Focus ZIP was incomplete. Please retry.',
+      );
+    }
+    return TaskFocusArchiveDownload(
+      bytes: response.bodyBytes,
+      fileName: fileName,
+    );
   }
 
   Future<List<int>> exportStudentWorkArchive({

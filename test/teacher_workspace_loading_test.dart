@@ -357,14 +357,76 @@ class _CertificationOverviewApi extends _ControlledTeacherWorkspaceApi {
         .future;
   }
 
+  bool noCalendar = false;
+  bool multipleUnits = false;
+  final List<String> archiveScopes = [];
+
   @override
-  Future<List<int>> exportStudentWorkArchive({
+  Future<MarkedWorkExportOptions> fetchMarkedWorkExportOptions({
     required String token,
     required String studentId,
-  }) {
+  }) async => MarkedWorkExportOptions(
+    units: [
+      if (multipleUnits)
+        const MarkedWorkExportUnit(
+          id: 'unit-12',
+          title: 'Another unit',
+          unitNumber: 12,
+        ),
+      const MarkedWorkExportUnit(
+        id: 'unit-11',
+        title: 'Business Online',
+        unitNumber: 11,
+      ),
+    ],
+    calendars: noCalendar
+        ? []
+        : [
+            for (final year in [2026, 2025])
+              SchoolReportingCalendar(
+                academicYear: '$year-${year + 1}',
+                revision: 3,
+                halfTerms: [
+                  for (final name in [
+                    'Autumn 1',
+                    'Autumn 2',
+                    'Spring 1',
+                    'Spring 2',
+                    'Summer 1',
+                    'Summer 2',
+                  ])
+                    SchoolHalfTerm(
+                      name: name,
+                      startDate: '$year-09-01',
+                      endDate: '$year-10-23',
+                    ),
+                ],
+              ),
+          ],
+  );
+
+  @override
+  Future<TaskFocusArchiveDownload> exportMarkedStudentWorkArchive({
+    required String token,
+    required String studentId,
+    required String unitId,
+    required String academicYear,
+    required String halfTerm,
+    required int calendarRevision,
+  }) async {
     expect(token, _session.token);
+    expect(unitId, 'unit-11');
+    expect(calendarRevision, 3);
+    archiveScopes.add('$academicYear/$halfTerm');
     archivedStudents.add(studentId);
-    return archives.putIfAbsent(studentId, Completer<List<int>>.new).future;
+    final bytes = await archives
+        .putIfAbsent(studentId, Completer<List<int>>.new)
+        .future;
+    return TaskFocusArchiveDownload(
+      bytes: bytes,
+      fileName:
+          'Student - Unit 11 - Business Online - $halfTerm - 2026-12-05.zip',
+    );
   }
 
   @override
@@ -437,6 +499,122 @@ Future<void> _pumpTeacherScreen(
 }
 
 void main() {
+  for (final width in [320.0, 1440.0]) {
+    testWidgets(
+      'marked download requires unit and half-term and resets term for a new year at $width',
+      (tester) async {
+        final api = _CertificationOverviewApi()..multipleUnits = true;
+        await _pumpTeacherScreen(tester, api);
+        api.supplementalByStudent['student-a']!.complete(
+          _supplementalFor('student-a', 'Ready'),
+        );
+        await tester.pump();
+        await tester.tap(
+          find.byKey(const Key('view_all_students_certification')),
+        );
+        await tester.pump();
+        api.requests['student-a']!.complete([_overviewCertification()]);
+        api.requests['student-b']!.complete([]);
+        await tester.pumpAndSettle();
+        final overview = tester.widget(
+          find.byWidgetPredicate(
+            (w) => w.runtimeType.toString() == '_AllStudentCertificationDialog',
+          ),
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => overview,
+                  ),
+                  child: const Text('Open roster'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.binding.setSurfaceSize(Size(width, 1400));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open roster'));
+        await tester.pumpAndSettle();
+        final button = find.byKey(
+          const ValueKey('certification_pdf_zip_student-a'),
+        );
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
+        await tester.tap(button);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        final download = find.byKey(const Key('download_marked_archive'));
+        expect(tester.widget<FilledButton>(download).onPressed, isNull);
+        await tester.tap(
+          find.byKey(const ValueKey('marked_archive_half_term_2026-2027')),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.text('Autumn 1').last);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(
+          tester.widget<FilledButton>(download).onPressed,
+          isNull,
+          reason: 'Unit must be selected explicitly when several exist',
+        );
+        await tester.tap(find.byKey(const Key('marked_archive_unit')));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.text('Unit 11 - Business Online').last);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(tester.widget<FilledButton>(download).onPressed, isNotNull);
+        expect(
+          find.text('2026-09-01 to 2026-10-23 inclusive (UK dates)'),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('marked_archive_year')));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.text('2025-2026').last);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(tester.widget<FilledButton>(download).onPressed, isNull);
+        await tester.tap(find.text('Cancel'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(api.archivedStudents, isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+  testWidgets(
+    'missing school dates show management setup message without downloading',
+    (tester) async {
+      final api = _CertificationOverviewApi()..noCalendar = true;
+      await _pumpTeacherScreen(tester, api);
+      api.supplementalByStudent['student-a']!.complete(
+        _supplementalFor('student-a', 'Ready'),
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const Key('view_all_students_certification')),
+      );
+      await tester.pump();
+      api.requests['student-a']!.complete([_overviewCertification()]);
+      api.requests['student-b']!.complete([]);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('certification_pdf_zip_student-a')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Management must configure school half-term dates before downloading this report.',
+        ),
+        findsOneWidget,
+      );
+      expect(api.archivedStudents, isEmpty);
+      expect(find.byKey(const Key('download_marked_archive')), findsNothing);
+    },
+  );
   for (final width in [320.0, 1440.0]) {
     testWidgets(
       'roster latest update and fixed term filters combine with search at $width',
@@ -702,7 +880,7 @@ void main() {
         for (final label in [
           'Teacher copy (PDF)',
           'Student copy (editable PPTX)',
-          'PDF ZIP',
+          'Download Task Focus Report',
         ]) {
           expect(
             find.descendant(of: row, matching: find.text(label)),
@@ -804,7 +982,7 @@ void main() {
       await tester.pump();
       api.requests['student-a']!.complete([_overviewCertification()]);
       api.requests['student-b']!.complete([]);
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 400));
       final alpha = find.byKey(
         const ValueKey('certification_pdf_zip_student-a'),
       );
@@ -812,20 +990,43 @@ void main() {
         const ValueKey('certification_pdf_zip_student-b'),
       );
       await tester.tap(alpha);
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.byKey(const Key('download_marked_archive')),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('marked_archive_half_term_2026-2027')),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Autumn 1').last);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const Key('download_marked_archive')));
+      await tester.pump(const Duration(milliseconds: 400));
       expect(api.archivedStudents, ['student-a']);
       expect(tester.widget<OutlinedButton>(alpha).onPressed, isNull);
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.scrollUntilVisible(
         beta,
         150,
-        scrollable: find.descendant(
-          of: find.byType(Dialog),
-          matching: find.byWidgetPredicate(
-            (widget) =>
-                widget is Scrollable &&
-                widget.axisDirection == AxisDirection.down,
-          ),
-        ),
+        scrollable: find
+            .descendant(
+              of: find.byWidgetPredicate(
+                (widget) =>
+                    widget.runtimeType.toString() ==
+                    '_AllStudentCertificationDialog',
+              ),
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Scrollable &&
+                    widget.axisDirection == AxisDirection.down,
+              ),
+            )
+            .first,
       );
       expect(tester.widget<OutlinedButton>(beta).onPressed, isNotNull);
       await tester.ensureVisible(alpha);
@@ -842,13 +1043,29 @@ void main() {
       api.archives['student-a']!.completeError(
         const FocusMissionApiException('ZIP could not be prepared'),
       );
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('ZIP could not be prepared'), findsOneWidget);
       api.archives.remove('student-a');
       await tester.ensureVisible(alpha);
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(alpha);
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.byKey(const Key('download_marked_archive')),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('marked_archive_half_term_2026-2027')),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Autumn 1').last);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const Key('download_marked_archive')));
+      await tester.pump(const Duration(milliseconds: 400));
       expect(api.archivedStudents, ['student-a', 'student-a']);
       expect(find.text('ZIP could not be prepared'), findsNothing);
       await tester.tap(find.byTooltip('Close certificate progress'));

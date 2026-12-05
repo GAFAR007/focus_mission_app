@@ -20,6 +20,7 @@
  * Each student row offers a static teacher PDF, editable student PowerPoint,
  * and PDF ZIP of current Task Focus reports and evidence grouped by unit.
  * Teacher list filters use saved-work timestamps and explicit reporting terms.
+ * Task Focus ZIP selection uses school-configured half-terms and marked work.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
@@ -8939,17 +8940,35 @@ class _AllStudentCertificationDialogState
       _archiveErrors.remove(student.id);
     });
     try {
-      final bytes = await widget.api.exportStudentWorkArchive(
+      final options = await widget.api.fetchMarkedWorkExportOptions(
         token: widget.session.token,
         studentId: student.id,
       );
       if (!mounted) return;
+      if (options.calendars.isEmpty) {
+        throw const FocusMissionApiException(
+          'Management must configure school half-term dates before downloading this report.',
+        );
+      }
+      if (options.units.isEmpty) {
+        throw const FocusMissionApiException(
+          'No report units are available for this student in your assigned subjects.',
+        );
+      }
+      final selected = await _selectArchiveScope(student, options);
+      if (selected == null || !mounted) return;
+      final download = await widget.api.exportMarkedStudentWorkArchive(
+        token: widget.session.token,
+        studentId: student.id,
+        unitId: selected.unitId,
+        academicYear: selected.calendar.academicYear,
+        halfTerm: selected.halfTerm.name,
+        calendarRevision: selected.calendar.revision,
+      );
+      if (!mounted) return;
       final saved = await downloadBinaryFile(
-        fileName: '${student.name}-Task-Focus-Work-Reports.zip'.replaceAll(
-          RegExp(r'[^a-zA-Z0-9.\-]+'),
-          '-',
-        ),
-        bytes: bytes,
+        fileName: download.fileName,
+        bytes: download.bytes,
         mimeType: 'application/zip',
       );
       if (!mounted) return;
@@ -8971,6 +8990,138 @@ class _AllStudentCertificationDialogState
     } finally {
       if (mounted) setState(() => _archiveDownloading.remove(student.id));
     }
+  }
+
+  Future<
+    ({
+      String unitId,
+      SchoolReportingCalendar calendar,
+      SchoolHalfTerm halfTerm,
+    })?
+  >
+  _selectArchiveScope(
+    StudentSummary student,
+    MarkedWorkExportOptions options,
+  ) async {
+    String? unitId = options.units.length == 1 ? options.units.first.id : null;
+    var calendar = options.calendars.first;
+    SchoolHalfTerm? halfTerm;
+    // WHY: This scope is independent of the roster's latest-update filter.
+    // Teachers explicitly select the submission period used by the ZIP.
+    return showDialog<
+      ({
+        String unitId,
+        SchoolReportingCalendar calendar,
+        SchoolHalfTerm halfTerm,
+      })
+    >(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('Download Task Focus Report'),
+          scrollable: true,
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(student.name),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  key: const Key('marked_archive_unit'),
+                  initialValue: unitId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Unit'),
+                  items: options.units
+                      .map(
+                        (unit) => DropdownMenuItem(
+                          value: unit.id,
+                          child: Text(
+                            unit.label,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) => update(() => unitId = value),
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  key: const Key('marked_archive_year'),
+                  initialValue: calendar.academicYear,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Academic year'),
+                  items: options.calendars
+                      .map(
+                        (item) => DropdownMenuItem(
+                          value: item.academicYear,
+                          child: Text(item.academicYear),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) => update(() {
+                    calendar = options.calendars.firstWhere(
+                      (item) => item.academicYear == value,
+                    );
+                    halfTerm = null;
+                  }),
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  key: ValueKey(
+                    'marked_archive_half_term_${calendar.academicYear}',
+                  ),
+                  initialValue: halfTerm?.name,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Half-term'),
+                  items: calendar.halfTerms
+                      .map(
+                        (item) => DropdownMenuItem(
+                          value: item.name,
+                          child: Text(item.name),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) => update(
+                    () => halfTerm = calendar.halfTerms.firstWhere(
+                      (item) => item.name == value,
+                    ),
+                  ),
+                ),
+                if (halfTerm != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    '${halfTerm!.startDate} to ${halfTerm!.endDate} inclusive (UK dates)',
+                  ),
+                ],
+                const SizedBox(height: 12),
+                const Text(
+                  'Only work submitted in this half-term and fully marked is included.',
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: const Key('download_marked_archive'),
+              onPressed: unitId == null || halfTerm == null
+                  ? null
+                  : () => Navigator.pop(context, (
+                      unitId: unitId!,
+                      calendar: calendar,
+                      halfTerm: halfTerm!,
+                    )),
+              child: const Text('Download ZIP'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _downloadTeacherCopy(StudentSummary student) async {
@@ -9170,7 +9321,9 @@ class _AllStudentCertificationDialogState
             )
           : const Icon(Icons.folder_zip_outlined, size: 18),
       label: Text(
-        _archiveDownloading.contains(student.id) ? 'Preparing ZIP…' : 'PDF ZIP',
+        _archiveDownloading.contains(student.id)
+            ? 'Preparing ZIP…'
+            : 'Download Task Focus Report',
       ),
     );
     final actions = Wrap(
@@ -9186,7 +9339,8 @@ class _AllStudentCertificationDialogState
           child: download,
         ),
         Tooltip(
-          message: 'Download Task Focus reports and evidence as PDF ZIP',
+          message:
+              'Download submitted and marked work for one unit and school half-term',
           child: archiveDownload,
         ),
       ],
