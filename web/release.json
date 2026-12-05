@@ -1,6 +1,25 @@
 {
-  "version": "2.19.1",
+  "version": "2.19.2",
   "releases": [
+    {
+      "version": "2.19.2",
+      "previousVersion": "2.19.1",
+      "releasedAt": "2026-12-05T22:05:36.862Z",
+      "title": "Existing Task Focus design in half-term ZIPs",
+      "changes": {
+        "new": [],
+        "improved": [
+          "Task Focus reports inside half-term ZIPs reuse the existing teacher-copy design, with half-term labels and UK submission and marking dates."
+        ],
+        "fixed": [
+          "Long submitted answers and teacher feedback retain readable cards across pages."
+        ]
+      },
+      "source": {
+        "frontend": "8f0de018bb1bf7a9754aa3abda554bce95b2f9a6",
+        "backend": "cb9a63aef434be955186a3f61cd5aa303b47b642"
+      }
+    },
     {
       "version": "2.19.1",
       "previousVersion": "2.19.0",
