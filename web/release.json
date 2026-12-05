@@ -1,6 +1,27 @@
 {
-  "version": "2.14.0",
+  "version": "2.15.0",
   "releases": [
+    {
+      "version": "2.15.0",
+      "previousVersion": "2.14.0",
+      "releasedAt": "2026-12-05T11:33:06.867Z",
+      "title": "Three clear downloads for each student",
+      "changes": {
+        "new": [
+          "Download one static teacher PDF containing the student’s available Task Focus reports across units."
+        ],
+        "improved": [
+          "Student PowerPoint copies include editable original answers and improvement areas."
+        ],
+        "fixed": [
+          "Find Teacher copy (PDF), Student copy (editable PPTX) and PDF ZIP together below every student’s name in View All Students."
+        ]
+      },
+      "source": {
+        "frontend": "f679dbbda7211b056d97e9232a128bc90e03ddac",
+        "backend": "e4a54f6bddd07de0414334843927206051e2d746"
+      }
+    },
     {
       "version": "2.14.0",
       "previousVersion": "2.13.0",
