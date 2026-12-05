@@ -1,6 +1,28 @@
 {
-  "version": "2.16.0",
+  "version": "2.17.0",
   "releases": [
+    {
+      "version": "2.17.0",
+      "previousVersion": "2.16.0",
+      "releasedAt": "2026-12-05T12:44:39.292Z",
+      "title": "Download marked work by school half-term",
+      "changes": {
+        "new": [
+          "Download a student’s marked Task Focus work for one unit and configured school half-term.",
+          "Management can set the six half-term date ranges for each academic year."
+        ],
+        "improved": [
+          "Reports keep work in its submission half-term even when it is marked later, with populated folders only."
+        ],
+        "fixed": [
+          "Marked Essay and manual-result PDFs include teacher marks and feedback."
+        ]
+      },
+      "source": {
+        "frontend": "dfc251749a817a5b202b63640648ddfebe24fd34",
+        "backend": "f53231e83bbda361986c412622913051c116b894"
+      }
+    },
     {
       "version": "2.16.0",
       "previousVersion": "2.15.0",
