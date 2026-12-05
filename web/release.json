@@ -1,6 +1,25 @@
 {
-  "version": "2.12.0",
+  "version": "2.12.1",
   "releases": [
+    {
+      "version": "2.12.1",
+      "previousVersion": "2.12.0",
+      "releasedAt": "2026-12-05T08:37:36.642Z",
+      "title": "Saved learning objectives across report criteria",
+      "changes": {
+        "new": [],
+        "improved": [],
+        "fixed": [
+          "Show all configured Pass, Merit and Distinction criteria in unit reports.",
+          "Load existing saved learning objectives before a student submits evidence.",
+          "Let teachers choose between saved objective wording while preserving report drafts."
+        ]
+      },
+      "source": {
+        "frontend": "4cfba9456743382c0df2fe661bf5c38f453aef17",
+        "backend": "17c5ceb0c3a6757633537d86e78dd7e07463fc35"
+      }
+    },
     {
       "version": "2.12.0",
       "previousVersion": "2.11.1",
