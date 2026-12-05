@@ -1,6 +1,25 @@
 {
-  "version": "2.19.2",
+  "version": "2.19.3",
   "releases": [
+    {
+      "version": "2.19.3",
+      "previousVersion": "2.19.2",
+      "releasedAt": "2026-12-05T22:37:44.170Z",
+      "title": "Editable question references in student PowerPoint copies",
+      "changes": {
+        "new": [],
+        "improved": [
+          "Student PowerPoint copies keep reference names and clickable links as editable text beside their matching Essay or Theory answers."
+        ],
+        "fixed": [
+          "References added by students or teachers stay attached to the correct question, including continuation slides."
+        ]
+      },
+      "source": {
+        "frontend": "7773e3669d878f8b253eed46310c3505d16a915d",
+        "backend": "05c0b5cb312320b947b360320b95cdab30bfbd85"
+      }
+    },
     {
       "version": "2.19.2",
       "previousVersion": "2.19.1",
