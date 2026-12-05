@@ -1,6 +1,26 @@
 {
-  "version": "2.18.0",
+  "version": "2.18.1",
   "releases": [
+    {
+      "version": "2.18.1",
+      "previousVersion": "2.18.0",
+      "releasedAt": "2026-12-05T14:39:24.696Z",
+      "title": "Simpler school dates and half-term ZIP downloads",
+      "changes": {
+        "new": [],
+        "improved": [
+          "Set each school half-term as one date range and save all six dates together for reuse."
+        ],
+        "fixed": [
+          "Student ZIP downloads now follow the selected half-term, including when switching between Autumn 1 and Autumn 2.",
+          "Keep students available for downloads when their work was marked in a later half-term."
+        ]
+      },
+      "source": {
+        "frontend": "a12deacc1f76d9ba42ab2b26f1d4d85dd271ed9f",
+        "backend": "d66c213e874b237cd0bb4372d7211ffbe39f8821"
+      }
+    },
     {
       "version": "2.18.0",
       "previousVersion": "2.17.1",
