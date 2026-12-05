@@ -17,7 +17,8 @@
  * evidence using the same status chips as the selected learner. Saved profile
  * avatars identify each row; ordered bar steps show each completed criterion.
  * Each learner can download a section-editable consolidation PowerPoint.
- * A separate PDF ZIP groups current Task Focus reports and evidence by unit.
+ * Each student row offers a static teacher PDF, editable student PowerPoint,
+ * and PDF ZIP of current Task Focus reports and evidence grouped by unit.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
@@ -8689,6 +8690,8 @@ class _AllStudentCertificationDialogState
   final Map<String, String> _downloadErrors = {};
   final Set<String> _archiveDownloading = {};
   final Map<String, String> _archiveErrors = {};
+  final Set<String> _teacherDownloading = {};
+  final Map<String, String> _teacherErrors = {};
   late final List<StudentSummary> _students;
   String _query = '';
 
@@ -8746,7 +8749,7 @@ class _AllStudentCertificationDialogState
       );
       if (!mounted) return;
       final saved = await downloadBinaryFile(
-        fileName: '${student.name}-Consolidation.pptx'.replaceAll(
+        fileName: '${student.name}-Student-copy.pptx'.replaceAll(
           RegExp(r'[^a-zA-Z0-9.\-]+'),
           '-',
         ),
@@ -8813,6 +8816,47 @@ class _AllStudentCertificationDialogState
       );
     } finally {
       if (mounted) setState(() => _archiveDownloading.remove(student.id));
+    }
+  }
+
+  Future<void> _downloadTeacherCopy(StudentSummary student) async {
+    if (_teacherDownloading.contains(student.id)) return;
+    // WHY: Each export has independent state; preparing a PDF must not block
+    // the student's editable copy, ZIP, or another student's downloads.
+    setState(() {
+      _teacherDownloading.add(student.id);
+      _teacherErrors.remove(student.id);
+    });
+    try {
+      final bytes = await widget.api.exportStudentTeacherPdf(
+        token: widget.session.token,
+        studentId: student.id,
+      );
+      if (!mounted) return;
+      final saved = await downloadBinaryFile(
+        fileName: '${student.name}-Teacher-copy.pdf'.replaceAll(
+          RegExp(r'[^a-zA-Z0-9.\-]+'),
+          '-',
+        ),
+        bytes: bytes,
+        mimeType: 'application/pdf',
+      );
+      if (!mounted) return;
+      if (!saved) {
+        setState(
+          () => _teacherErrors[student.id] =
+              'Open the web app to download this teacher PDF.',
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _teacherErrors[student.id] = error is FocusMissionApiException
+            ? error.message
+            : 'The teacher PDF could not be prepared. Please retry.',
+      );
+    } finally {
+      if (mounted) setState(() => _teacherDownloading.remove(student.id));
     }
   }
 
@@ -8928,7 +8972,28 @@ class _AllStudentCertificationDialogState
             )
           : const Icon(Icons.download_rounded, size: 18),
       label: Text(
-        _downloading.contains(student.id) ? 'Preparing…' : 'Download',
+        _downloading.contains(student.id)
+            ? 'Preparing…'
+            : 'Student copy (editable PPTX)',
+      ),
+    );
+    final teacherDownload = OutlinedButton.icon(
+      key: ValueKey('certification_teacher_pdf_${student.id}'),
+      onPressed: _teacherDownloading.contains(student.id)
+          ? null
+          : () => _downloadTeacherCopy(student),
+      style: _missionOutlinedActionStyle(),
+      icon: _teacherDownloading.contains(student.id)
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.picture_as_pdf_outlined, size: 18),
+      label: Text(
+        _teacherDownloading.contains(student.id)
+            ? 'Preparing PDF…'
+            : 'Teacher copy (PDF)',
       ),
     );
     final archiveDownload = OutlinedButton.icon(
@@ -8952,7 +9017,14 @@ class _AllStudentCertificationDialogState
       spacing: 8,
       runSpacing: 8,
       children: [
-        Tooltip(message: 'Download consolidation PowerPoint', child: download),
+        Tooltip(
+          message: 'Download non-editable teacher copy as PDF',
+          child: teacherDownload,
+        ),
+        Tooltip(
+          message: 'Download editable student copy as PowerPoint',
+          child: download,
+        ),
         Tooltip(
           message: 'Download Task Focus reports and evidence as PDF ZIP',
           child: archiveDownload,
@@ -8969,21 +9041,11 @@ class _AllStudentCertificationDialogState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          LayoutBuilder(
-            // WHY: Keep names readable and the download reachable on phones.
-            builder: (context, constraints) => constraints.maxWidth < 650
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [profile, const SizedBox(height: 8), actions],
-                  )
-                : Row(
-                    children: [
-                      Expanded(child: profile),
-                      const SizedBox(width: 8),
-                      actions,
-                    ],
-                  ),
-          ),
+          // WHY: Give names the full row and bound the three-button Wrap so
+          // long download labels never squeeze an avatar or student name.
+          profile,
+          const SizedBox(height: 8),
+          actions,
           if (_downloadErrors[student.id] != null) ...[
             const SizedBox(height: 8),
             Text(_downloadErrors[student.id]!, style: mutedStyle),
@@ -8991,6 +9053,10 @@ class _AllStudentCertificationDialogState
           if (_archiveErrors[student.id] != null) ...[
             const SizedBox(height: 8),
             Text(_archiveErrors[student.id]!, style: mutedStyle),
+          ],
+          if (_teacherErrors[student.id] != null) ...[
+            const SizedBox(height: 8),
+            Text(_teacherErrors[student.id]!, style: mutedStyle),
           ],
           const SizedBox(height: 8),
           if (_errors.contains(student.id)) ...[

@@ -2784,6 +2784,39 @@ class FocusMissionApi {
     );
   }
 
+  Future<List<int>> exportStudentTeacherPdf({
+    required String token,
+    required String studentId,
+  }) async {
+    final response = await _client.get(
+      Uri.parse(
+        '${ApiConfig.baseUrl}/teacher/students/${Uri.encodeComponent(studentId)}/teacher-copy.pdf',
+      ),
+      headers: {'Authorization': 'Bearer $token'},
+    );
+    if (response.statusCode != 200) {
+      var message = 'The teacher PDF could not be prepared. Please retry.';
+      try {
+        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+        message = (decoded['message'] ?? message).toString();
+      } catch (_) {
+        // WHY: Proxy errors should not hide the retry action behind JSON errors.
+      }
+      throw FocusMissionApiException(message);
+    }
+    // WHY: Never save an error page as a teacher's qualification report.
+    if (response.headers['content-type']?.split(';').first.trim() !=
+            'application/pdf' ||
+        response.bodyBytes.length < 5 ||
+        ascii.decode(response.bodyBytes.take(5).toList(), allowInvalid: true) !=
+            '%PDF-') {
+      throw const FocusMissionApiException(
+        'The teacher PDF was incomplete. Please retry.',
+      );
+    }
+    return response.bodyBytes;
+  }
+
   Future<List<int>> exportStudentWorkArchive({
     required String token,
     required String studentId,

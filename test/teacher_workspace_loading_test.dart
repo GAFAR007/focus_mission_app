@@ -340,6 +340,20 @@ class _CertificationOverviewApi extends _ControlledTeacherWorkspaceApi {
   final List<String> exportedStudents = [];
   final Map<String, Completer<List<int>>> archives = {};
   final List<String> archivedStudents = [];
+  final Map<String, Completer<List<int>>> teacherCopies = {};
+  final List<String> teacherCopyStudents = [];
+
+  @override
+  Future<List<int>> exportStudentTeacherPdf({
+    required String token,
+    required String studentId,
+  }) {
+    expect(token, _session.token);
+    teacherCopyStudents.add(studentId);
+    return teacherCopies
+        .putIfAbsent(studentId, Completer<List<int>>.new)
+        .future;
+  }
 
   @override
   Future<List<int>> exportStudentWorkArchive({
@@ -417,6 +431,137 @@ Future<void> _pumpTeacherScreen(
 
 void main() {
   test(
+    'teacher copy API downloads PDF and rejects invalid or denied responses',
+    () async {
+      var response = http.Response(
+        '%PDF-1.7 fixture',
+        200,
+        headers: {'content-type': 'application/pdf'},
+      );
+      final api = FocusMissionApi(
+        client: MockClient((request) async {
+          expect(
+            request.url.path,
+            '/api/teacher/students/student-a/teacher-copy.pdf',
+          );
+          expect(request.headers['Authorization'], 'Bearer ${_session.token}');
+          return response;
+        }),
+      );
+      Future<List<int>> download() => api.exportStudentTeacherPdf(
+        token: _session.token,
+        studentId: 'student-a',
+      );
+      expect(ascii.decode(await download()), startsWith('%PDF-'));
+      for (final invalid in [
+        http.Response('<html>Proxy</html>', 200),
+        http.Response('bad', 200, headers: {'content-type': 'application/pdf'}),
+        http.Response('{"message":"Denied"}', 403),
+      ]) {
+        response = invalid;
+        await expectLater(download(), throwsA(isA<FocusMissionApiException>()));
+      }
+    },
+  );
+
+  for (final width in [320.0, 1440.0]) {
+    testWidgets(
+      'all three student-row downloads fit $width with independent teacher retry',
+      (tester) async {
+        final api = _CertificationOverviewApi();
+        await _pumpTeacherScreen(tester, api);
+        api.supplementalByStudent['student-a']!.complete(
+          _supplementalFor('student-a', 'Ready'),
+        );
+        await tester.pump();
+        await tester.tap(
+          find.byKey(const Key('view_all_students_certification')),
+        );
+        await tester.pump();
+        api.requests['student-a']!.complete([_overviewCertification()]);
+        api.requests['student-b']!.complete([]);
+        await tester.pumpAndSettle();
+        // WHY: Test the actual dialog at phone width independently of unrelated
+        // teacher timetable panels that remain behind the modal route.
+        final overview = tester.widget(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget.runtimeType.toString() ==
+                '_AllStudentCertificationDialog',
+          ),
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => overview,
+                  ),
+                  child: const Text('Open students'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.binding.setSurfaceSize(Size(width, 1400));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open students'));
+        await tester.pumpAndSettle();
+        final row = find.byKey(
+          const ValueKey('certification_student_student-a'),
+        );
+        for (final label in [
+          'Teacher copy (PDF)',
+          'Student copy (editable PPTX)',
+          'PDF ZIP',
+        ]) {
+          expect(
+            find.descendant(of: row, matching: find.text(label)),
+            findsOneWidget,
+          );
+        }
+        final teacher = find.byKey(
+          const ValueKey('certification_teacher_pdf_student-a'),
+        );
+        await tester.ensureVisible(teacher);
+        await tester.pumpAndSettle();
+        await tester.tap(teacher);
+        await tester.pump();
+        expect(api.teacherCopyStudents, ['student-a']);
+        expect(tester.widget<OutlinedButton>(teacher).onPressed, isNull);
+        for (final key in [
+          'certification_download_student-a',
+          'certification_pdf_zip_student-a',
+        ]) {
+          expect(
+            tester.widget<OutlinedButton>(find.byKey(ValueKey(key))).onPressed,
+            isNotNull,
+          );
+        }
+        api.teacherCopies['student-a']!.completeError(
+          const FocusMissionApiException('Teacher PDF unavailable'),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Teacher PDF unavailable'), findsOneWidget);
+        api.teacherCopies.remove('student-a');
+        await tester.ensureVisible(teacher);
+        await tester.tap(teacher);
+        await tester.pump();
+        expect(api.teacherCopyStudents, ['student-a', 'student-a']);
+        await tester.tap(find.byTooltip('Close certificate progress'));
+        await tester.pumpAndSettle();
+        api.teacherCopies['student-a']!.complete(ascii.encode('%PDF-1.7'));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  test(
     'PDF ZIP API keeps binary bytes and reports invalid/error responses',
     () async {
       var response = http.Response.bytes(
@@ -485,7 +630,21 @@ void main() {
       await tester.pump();
       expect(api.archivedStudents, ['student-a']);
       expect(tester.widget<OutlinedButton>(alpha).onPressed, isNull);
+      await tester.scrollUntilVisible(
+        beta,
+        150,
+        scrollable: find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          ),
+        ),
+      );
       expect(tester.widget<OutlinedButton>(beta).onPressed, isNotNull);
+      await tester.ensureVisible(alpha);
+      await tester.pump();
       expect(
         tester
             .widget<OutlinedButton>(
@@ -501,6 +660,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('ZIP could not be prepared'), findsOneWidget);
       api.archives.remove('student-a');
+      await tester.ensureVisible(alpha);
+      await tester.pumpAndSettle();
       await tester.tap(alpha);
       await tester.pump();
       expect(api.archivedStudents, ['student-a', 'student-a']);
@@ -592,7 +753,21 @@ void main() {
       await tester.pump();
       expect(api.exportedStudents, ['student-a']);
       expect(tester.widget<OutlinedButton>(alpha).onPressed, isNull);
+      await tester.scrollUntilVisible(
+        beta,
+        150,
+        scrollable: find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          ),
+        ),
+      );
       expect(tester.widget<OutlinedButton>(beta).onPressed, isNotNull);
+      await tester.ensureVisible(alpha);
+      await tester.pump();
       expect(find.text('Preparing…'), findsOneWidget);
       api.exports['student-a']!.completeError(
         const FocusMissionApiException('Synthetic export outage'),
@@ -764,6 +939,18 @@ void main() {
         find.byKey(const ValueKey('certification_avatar_student-a')),
       );
       expect(avatar.imageUrl, _students.first.avatar);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('certification_avatar_student-b')),
+        150,
+        scrollable: find.descendant(
+          of: dialog,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          ),
+        ),
+      );
       expect(
         tester
             .widget<AvatarBadge>(
@@ -772,6 +959,8 @@ void main() {
             .imageUrl,
         isNull,
       );
+      await tester.ensureVisible(alpha);
+      await tester.pump();
       final progress = find.byKey(
         const ValueKey('certification_progress_student-a_business'),
       );
@@ -833,6 +1022,18 @@ void main() {
         tester.widget<Tooltip>(passedTooltip).message,
         'Theory and Assessment A passed.\nCompleted: 2026-12-01',
       );
+      await tester.scrollUntilVisible(
+        find.text('No certification objectives set yet.'),
+        150,
+        scrollable: find.descendant(
+          of: dialog,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          ),
+        ),
+      );
       expect(find.text('No certification objectives set yet.'), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'year 11');
       await tester.pump();
@@ -892,6 +1093,18 @@ void main() {
       api.requests['student-b']!.completeError(Exception('Synthetic outage'));
       await tester.pumpAndSettle();
       expect(find.text('P1 · 86%'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Certification progress could not be loaded.'),
+        150,
+        scrollable: find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          ),
+        ),
+      );
       expect(
         find.text('Certification progress could not be loaded.'),
         findsOneWidget,
