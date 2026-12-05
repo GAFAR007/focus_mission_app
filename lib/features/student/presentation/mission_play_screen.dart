@@ -24,6 +24,7 @@ import '../../../core/constants/app_spacing.dart';
 import '../../../core/utils/focus_mission_api.dart';
 import '../../../core/utils/youtube_video.dart';
 import '../../../shared/models/focus_mission_models.dart';
+import '../../../shared/widgets/essay_question_panel.dart';
 import '../../../shared/widgets/focus_scaffold.dart';
 import '../../../shared/widgets/gradient_button.dart';
 import '../../../shared/widgets/learning_video_card.dart';
@@ -1514,6 +1515,13 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
                 ],
               ),
               const SizedBox(height: AppSpacing.section),
+              EssayQuestionPanel(
+                api: _api,
+                token: widget.session.token,
+                missionId: _mission.id,
+                taskCodes: _mission.taskCodes,
+              ),
+              const SizedBox(height: AppSpacing.section),
               SoftPanel(
                 colors: const [Color(0xFFF6FCFF), Color(0xFFE4F3FF)],
                 child: Column(
@@ -1676,7 +1684,7 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
               if (isSubmissionFormUnlocked) ...[
                 const SizedBox(height: AppSpacing.section),
                 Text(
-                  'Write an essay based on your above understanding',
+                  'Your final essay',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 8),

@@ -1589,6 +1589,47 @@ class ResultHistoryItem {
   }
 }
 
+/// Read-only context shared by teacher preview and the assigned learner.
+class EssayContextData {
+  const EssayContextData({
+    this.learningOutcomes = const [],
+    this.learningResourceUrl = '',
+  });
+
+  final List<EssayLearningOutcome> learningOutcomes;
+  final String learningResourceUrl;
+
+  factory EssayContextData.fromJson(Map<String, dynamic> json) =>
+      EssayContextData(
+        learningOutcomes:
+            (json['learningOutcomes'] as List<dynamic>? ?? const [])
+                .map((item) => EssayLearningOutcome.fromJson(_asMap(item)))
+                .toList(growable: false),
+        learningResourceUrl: (json['learningResourceUrl'] ?? '').toString(),
+      );
+}
+
+class EssayLearningOutcome {
+  const EssayLearningOutcome({
+    required this.taskCode,
+    required this.text,
+    required this.available,
+  });
+
+  final String taskCode;
+  final String text;
+  final bool available;
+
+  factory EssayLearningOutcome.fromJson(Map<String, dynamic> json) =>
+      EssayLearningOutcome(
+        taskCode: (json['taskCode'] ?? '').toString(),
+        text: (json['text'] ?? '').toString(),
+        available:
+            json['available'] == true &&
+            (json['text'] ?? '').toString().trim().isNotEmpty,
+      );
+}
+
 class EssayBuilderDraft {
   const EssayBuilderDraft({
     required this.type,
@@ -4143,8 +4184,78 @@ class CriterionReportCalculationRow {
   }
 }
 
+// WHAT: Saved unit/criterion options for the existing teacher report.
+// WHY: Codes such as P1 must remain attached to their own curriculum unit.
+// HOW: Parse backend navigation metadata without inventing qualification names.
+class ReportCriterionOption {
+  const ReportCriterionOption({
+    required this.code,
+    required this.group,
+    required this.description,
+  });
+  final String code;
+  final String group;
+  final String description;
+  factory ReportCriterionOption.fromJson(Map<String, dynamic> json) =>
+      ReportCriterionOption(
+        code: (json['code'] ?? '').toString(),
+        group: (json['group'] ?? '').toString(),
+        description: (json['description'] ?? '').toString(),
+      );
+}
+
+class ReportUnitOption {
+  const ReportUnitOption({
+    required this.id,
+    required this.title,
+    required this.criteria,
+    this.workCount = 0,
+    this.unitNumber,
+  });
+  final String id;
+  final String title;
+  final List<ReportCriterionOption> criteria;
+  final int workCount;
+  final int? unitNumber;
+  factory ReportUnitOption.fromJson(Map<String, dynamic> json) =>
+      ReportUnitOption(
+        id: (json['id'] ?? '').toString(),
+        title: (json['title'] ?? '').toString(),
+        workCount: _asInt(json['workCount']),
+        unitNumber: json['unitNumber'] == null
+            ? null
+            : _asInt(json['unitNumber']),
+        criteria: (json['criteria'] as List<dynamic>? ?? const [])
+            .map((item) => ReportCriterionOption.fromJson(_asMap(item)))
+            .toList(),
+      );
+}
+
+class CriterionReportNavigation {
+  const CriterionReportNavigation({
+    this.selectedUnitId = '',
+    required this.subjectName,
+    required this.units,
+  });
+  final String selectedUnitId;
+  final String subjectName;
+  final List<ReportUnitOption> units;
+  factory CriterionReportNavigation.fromJson(Map<String, dynamic> json) =>
+      CriterionReportNavigation(
+        selectedUnitId: (json['unitId'] ?? '').toString(),
+        subjectName: (_asMap(json['subject'])['name'] ?? '').toString(),
+        units: (json['units'] as List<dynamic>? ?? const [])
+            .map((item) => ReportUnitOption.fromJson(_asMap(item)))
+            .toList(),
+      );
+}
+
 class CriterionDraftReportData {
   const CriterionDraftReportData({
+    this.unitId = '',
+    this.unitTitle = '',
+    this.subjectName = '',
+    this.hasSubmittedEvidence = true,
     required this.title,
     required this.taskCode,
     required this.criterionWording,
@@ -4164,6 +4275,10 @@ class CriterionDraftReportData {
     required this.criterionReason,
   });
 
+  final String unitId;
+  final String unitTitle;
+  final String subjectName;
+  final bool hasSubmittedEvidence;
   final String title;
   final String taskCode;
   final String criterionWording;
@@ -4186,6 +4301,10 @@ class CriterionDraftReportData {
     final calculation = _asMap(json['calculation']);
     final criterionStatus = _asMap(json['criterionStatus']);
     return CriterionDraftReportData(
+      unitId: (_asMap(json['unit'])['id'] ?? '').toString(),
+      unitTitle: (_asMap(json['unit'])['title'] ?? '').toString(),
+      subjectName: (_asMap(json['subject'])['name'] ?? '').toString(),
+      hasSubmittedEvidence: json['hasSubmittedEvidence'] != false,
       title: (json['title'] ?? '').toString(),
       taskCode: (json['taskCode'] ?? '').toString(),
       criterionWording: (json['criterionWording'] ?? '').toString(),

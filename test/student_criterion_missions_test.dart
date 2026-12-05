@@ -264,6 +264,27 @@ void main() {
       client: MockClient((request) async {
         requestedUri = request.url;
         requestedUris.add(request.url);
+        if (request.url.path.endsWith('/report-navigation')) {
+          return http.Response(
+            jsonEncode({
+              'subject': {'id': 'business-id', 'name': 'Business'},
+              'units': [
+                {
+                  'id': 'unit-11',
+                  'title': 'Unit 11',
+                  'unitNumber': 11,
+                  'workCount': 2,
+                  'criteria': [
+                    {'code': 'P1', 'description': 'P1 wording'},
+                    {'code': 'P2', 'description': 'P2 wording'},
+                  ],
+                },
+              ],
+            }),
+            200,
+            headers: const {'content-type': 'application/json'},
+          );
+        }
         if (request.url.path.endsWith('/draft-report')) {
           final taskCode = request
               .url
@@ -400,14 +421,13 @@ void main() {
 
     await tester.tap(find.byKey(const Key('view_draft_report_P1')));
     await tester.pumpAndSettle();
-    expect(
-      find.text('Ahmed Stockwin - P1 Business Online Report'),
-      findsOneWidget,
-    );
+    expect(find.text('Business – Unit 11'), findsNWidgets(2));
+    expect(find.text('Student: Ahmed Stockwin'), findsOneWidget);
     expect(
       requestedUris.last.path,
       '/api/teacher/students/ahmed-id/subjects/business-id/task-focus/P1/draft-report',
     );
+    expect(requestedUris.last.queryParameters['unitId'], 'unit-11');
     await tester.pageBack();
     await tester.pumpAndSettle();
 
@@ -419,13 +439,11 @@ void main() {
 
     await tester.tap(find.byKey(const Key('view_draft_report_P2')));
     await tester.pumpAndSettle();
-    expect(
-      find.text('Ahmed Stockwin - P2 Business Online Report'),
-      findsOneWidget,
-    );
+    expect(find.text('Business – Unit 11'), findsNWidgets(2));
     expect(
       requestedUris.last.path,
       '/api/teacher/students/ahmed-id/subjects/business-id/task-focus/P2/draft-report',
     );
+    expect(requestedUris.last.queryParameters['unitId'], 'unit-11');
   });
 }

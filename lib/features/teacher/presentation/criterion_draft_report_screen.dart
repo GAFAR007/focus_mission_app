@@ -59,15 +59,36 @@ class _CriterionDraftReportScreenState
   final TextEditingController _essayNextTimeController =
       TextEditingController();
   final Map<int, TextEditingController> _theoryCommentControllers = {};
+  Set<int> _activeTheoryIndices = {};
   late Future<CriterionDraftReportData> _future;
   bool _controllersSeeded = false;
+  CriterionReportNavigation? _navigation;
+  late String _taskCode;
+  String _unitId = '';
+  bool _savingUnit = false;
+  int _navigationGeneration = 0;
+  final Map<String, _ReportEdits> _drafts = {};
+  _ReportEdits? _savedEdits;
+  String get _scopeKey => '$_unitId/$_taskCode';
+  bool get _busy => _saving || _savingUnit || _exportingCopies.isNotEmpty;
+  ReportUnitOption? get _unit {
+    for (final unit in _navigation?.units ?? <ReportUnitOption>[]) {
+      if (unit.id == _unitId) return unit;
+    }
+    return null;
+  }
+
+  String get _heading => _navigation == null
+      ? 'Student report'
+      : '${_navigation!.subjectName} – ${_unit?.title ?? 'Unit not assigned'}';
   bool _saving = false;
   final Set<String> _exportingCopies = <String>{};
 
   @override
   void initState() {
     super.initState();
-    _future = _load();
+    _taskCode = widget.taskCode;
+    _future = _initialLoad();
   }
 
   @override
@@ -81,46 +102,428 @@ class _CriterionDraftReportScreenState
     super.dispose();
   }
 
+  Future<CriterionDraftReportData> _initialLoad() async {
+    final generation = ++_navigationGeneration;
+    final navigation = await widget.api.fetchReportNavigation(
+      token: widget.session.token,
+      studentId: widget.student.id,
+      subjectId: widget.subjectId,
+    );
+    if (!mounted || generation != _navigationGeneration) {
+      throw StateError('Report request superseded.');
+    }
+    _navigation = navigation;
+    final candidates = navigation.units
+        .where((unit) => unit.criteria.any((item) => item.code == _taskCode))
+        .toList();
+    if (candidates.isNotEmpty) {
+      candidates.sort((a, b) => b.workCount.compareTo(a.workCount));
+      _unitId = candidates.first.id;
+    } else if (navigation.units.isNotEmpty) {
+      _unitId = navigation.units.first.id;
+      _taskCode = navigation.units.first.criteria.firstOrNull?.code ?? '';
+    }
+    setState(() {});
+    if (_taskCode.isEmpty) {
+      throw StateError('No assessment criteria are configured for this unit.');
+    }
+    return _load();
+  }
+
+  void _rememberEdits() {
+    if (!_controllersSeeded) return;
+    final edits = _currentEdits();
+    if (edits.sameAs(_savedEdits)) {
+      _drafts.remove(_scopeKey);
+    } else {
+      _drafts[_scopeKey] = edits;
+    }
+  }
+
+  _ReportEdits _currentEdits() => _ReportEdits(
+    _criterionWordingController.text,
+    _essayCommentController.text,
+    _essayNextTimeController.text,
+    {
+      for (final index in _activeTheoryIndices)
+        index: _theoryCommentControllers[index]!.text,
+    },
+  );
+
+  void _selectScope(String unitId, String taskCode) {
+    if (_busy || (unitId == _unitId && taskCode == _taskCode)) return;
+    // WHY: Unsaved teacher edits belong to one exact unit and criterion.
+    _rememberEdits();
+    setState(() {
+      _unitId = unitId;
+      _taskCode = taskCode;
+      _controllersSeeded = false;
+      _future = taskCode.isEmpty
+          ? Future.error(
+              StateError(
+                'No assessment criteria are configured for this unit.',
+              ),
+            )
+          : _load();
+    });
+  }
+
+  Future<void> _addUnitNumber() async {
+    if (_busy) return;
+    var linkUnassigned = _unitId.isEmpty;
+    final input = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    final route = DialogRoute<int>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Save unit number'),
+          scrollable: true,
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  key: const Key('report_unit_number'),
+                  controller: input,
+                  autofocus: true,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: const InputDecoration(
+                    labelText: 'Unit number',
+                    helperText: 'Selected subject only.',
+                    helperMaxLines: 2,
+                  ),
+                  validator: (value) {
+                    final n = int.tryParse(value ?? '');
+                    return n == null || n < 1 || n > 9999
+                        ? 'Enter a number from 1 to 9999.'
+                        : null;
+                  },
+                ),
+                const SizedBox(height: 12),
+                CheckboxListTile(
+                  key: const Key('report_link_unassigned'),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  titleAlignment: ListTileTitleAlignment.top,
+                  value: linkUnassigned,
+                  title: const Text('Link unassigned work'),
+                  subtitle: const Text(
+                    'For this student only. Assigned work stays in its unit.',
+                  ),
+                  onChanged: (value) =>
+                      setDialogState(() => linkUnassigned = value ?? false),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (formKey.currentState!.validate()) {
+                  Navigator.pop(context, int.parse(input.text));
+                }
+              },
+              child: const Text('Save unit'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final number = await Navigator.of(context).push(route);
+    await route.completed;
+    input.dispose();
+    if (number == null || !mounted) return;
+    _rememberEdits();
+    final existing = _navigation?.units
+        .where(
+          (unit) => unit.unitNumber == number || unit.title == 'Unit $number',
+        )
+        .firstOrNull;
+    if (linkUnassigned &&
+        existing != null &&
+        _drafts.keys
+            .where((key) => key.startsWith('/'))
+            .any((key) => _drafts.containsKey('${existing.id}$key'))) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Save the edited reports in ${existing.title} before linking unassigned work. Your drafts are kept.',
+          ),
+        ),
+      );
+      return;
+    }
+    setState(() => _savingUnit = true);
+    try {
+      final navigation = await widget.api.saveReportUnitNumber(
+        token: widget.session.token,
+        studentId: widget.student.id,
+        subjectId: widget.subjectId,
+        unitNumber: number,
+        assignUnassigned: linkUnassigned,
+      );
+      if (!mounted) return;
+      if (linkUnassigned) {
+        for (final key
+            in _drafts.keys.where((key) => key.startsWith('/')).toList()) {
+          _drafts['${navigation.selectedUnitId}$key'] = _drafts.remove(key)!;
+        }
+      }
+      final saved = navigation.units
+          .where((unit) => unit.id == navigation.selectedUnitId)
+          .firstOrNull;
+      setState(() {
+        _navigation = navigation;
+        _unitId = saved?.id ?? _unitId;
+        _taskCode =
+            saved?.criteria.any((item) => item.code == _taskCode) == true
+            ? _taskCode
+            : saved?.criteria.firstOrNull?.code ?? '';
+        _controllersSeeded = false;
+        _future = _taskCode.isEmpty
+            ? Future.error(
+                StateError(
+                  'No assessment criteria are configured for this unit.',
+                ),
+              )
+            : _load();
+      });
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _savingUnit = false);
+    }
+  }
+
+  Widget _navigationPanel() {
+    final unit = _unit;
+    return _ReportSection(
+      title: _heading,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Student: ${widget.student.name}',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 16),
+          DropdownButtonFormField<String>(
+            key: ValueKey('report_unit_$_unitId'),
+            itemHeight: null,
+            initialValue: unit?.id,
+            isExpanded: true,
+            menuMaxHeight: 400,
+            decoration: const InputDecoration(
+              labelText: 'Unit',
+              border: OutlineInputBorder(),
+            ),
+            items: (_navigation?.units ?? <ReportUnitOption>[])
+                .map(
+                  (item) => DropdownMenuItem(
+                    value: item.id,
+                    child: Text(
+                      item.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                )
+                .toList(),
+            onChanged: _busy
+                ? null
+                : (value) {
+                    final next = _navigation!.units.firstWhere(
+                      (item) => item.id == value,
+                    );
+                    _selectScope(
+                      next.id,
+                      next.criteria.any((item) => item.code == _taskCode)
+                          ? _taskCode
+                          : next.criteria.firstOrNull?.code ?? '',
+                    );
+                  },
+          ),
+          const SizedBox(height: 16),
+          DropdownButtonFormField<String>(
+            key: ValueKey('report_criterion_$_scopeKey'),
+            initialValue:
+                unit?.criteria.any((item) => item.code == _taskCode) == true
+                ? _taskCode
+                : null,
+            isExpanded: true,
+            itemHeight: null,
+            menuMaxHeight: 440,
+            decoration: const InputDecoration(
+              labelText: 'Assessment criterion',
+              border: OutlineInputBorder(),
+            ),
+            selectedItemBuilder: (context) => _criterionMenuItems()
+                .map(
+                  (item) => Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      item.value == null ? '' : _criterionLabel(item.value!),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                )
+                .toList(),
+            items: _criterionMenuItems(),
+            onChanged: _busy
+                ? null
+                : (value) {
+                    if (value != null) _selectScope(_unitId, value);
+                  },
+          ),
+          if (_unitId.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(top: 12),
+              child: Text(
+                'This historical work has no saved unit link. It is kept separate from named units.',
+              ),
+            ),
+          const SizedBox(height: 8),
+          TextButton.icon(
+            onPressed: _busy ? null : _addUnitNumber,
+            icon: const Icon(Icons.add_rounded),
+            label: Text(_savingUnit ? 'Saving unit…' : 'Save a unit number'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _criterionLabel(String code) {
+    final criterion = _unit?.criteria
+        .where((item) => item.code == code)
+        .firstOrNull;
+    return criterion == null || criterion.description.isEmpty
+        ? code
+        : '$code — ${criterion.description}';
+  }
+
+  List<DropdownMenuItem<String>> _criterionMenuItems() {
+    final items = <DropdownMenuItem<String>>[];
+    for (final group in ['Pass', 'Merit', 'Distinction']) {
+      final criteria =
+          _unit?.criteria.where((item) => item.group == group).toList() ?? [];
+      if (criteria.isEmpty) continue;
+      items.add(
+        DropdownMenuItem<String>(
+          enabled: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              group,
+              style: Theme.of(
+                context,
+              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+            ),
+          ),
+        ),
+      );
+      for (final criterion in criteria) {
+        items.add(
+          DropdownMenuItem(
+            value: criterion.code,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(_criterionLabel(criterion.code), softWrap: true),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+    }
+    return items;
+  }
+
   Future<CriterionDraftReportData> _load() {
     return widget.api.fetchCriterionDraftReport(
       token: widget.session.token,
       studentId: widget.student.id,
       subjectId: widget.subjectId,
-      taskCode: widget.taskCode,
+      taskCode: _taskCode,
+      unitId: _unitId,
     );
   }
 
   void _seedControllers(CriterionDraftReportData report) {
-    if (!_controllersSeeded) {
-      _criterionWordingController.text = report.criterionWordingAvailable
-          ? report.criterionWording
-          : '';
-      _essayCommentController.text = report.essay.teacherComment;
-      _essayNextTimeController.text = report.essay.nextTime;
-      _controllersSeeded = true;
+    _activeTheoryIndices = report.theory.questions
+        .map((question) => question.questionIndex)
+        .toSet();
+    if (_controllersSeeded) {
+      for (final question in report.theory.questions) {
+        _theoryCommentControllers.putIfAbsent(
+          question.questionIndex,
+          () => TextEditingController(text: question.teacherComment),
+        );
+      }
+      return;
+    }
+    final edits = _drafts[_scopeKey];
+    _savedEdits = _ReportEdits(
+      report.criterionWordingAvailable ? report.criterionWording : '',
+      report.essay.teacherComment,
+      report.essay.nextTime,
+      {
+        for (final question in report.theory.questions)
+          question.questionIndex: question.teacherComment,
+      },
+    );
+    _criterionWordingController.text =
+        edits?.wording ??
+        (report.criterionWordingAvailable ? report.criterionWording : '');
+    _essayCommentController.text =
+        edits?.essayComment ?? report.essay.teacherComment;
+    _essayNextTimeController.text = edits?.nextTime ?? report.essay.nextTime;
+    for (final controller in _theoryCommentControllers.values) {
+      controller.clear();
     }
     for (final question in report.theory.questions) {
-      _theoryCommentControllers.putIfAbsent(
-        question.questionIndex,
-        () => TextEditingController(text: question.teacherComment),
-      );
+      _theoryCommentControllers
+              .putIfAbsent(question.questionIndex, TextEditingController.new)
+              .text =
+          edits?.theory[question.questionIndex] ?? question.teacherComment;
     }
+    _controllersSeeded = true;
   }
 
   void _refresh() {
+    if (_busy) return;
     setState(() {
-      _future = _load();
+      _future = _navigation == null ? _initialLoad() : _load();
     });
   }
 
   Future<void> _saveDraft(CriterionDraftReportData report) async {
+    if (_busy) return;
+    final scope = _scopeKey;
     setState(() => _saving = true);
     try {
       final updated = await widget.api.saveCriterionDraftReport(
         token: widget.session.token,
         studentId: widget.student.id,
         subjectId: widget.subjectId,
-        taskCode: widget.taskCode,
+        taskCode: _taskCode,
+        unitId: _unitId,
         criterionWording: _criterionWordingController.text,
         essayTeacherComment: _essayCommentController.text,
         essayNextTime: _essayNextTimeController.text,
@@ -138,6 +541,9 @@ class _CriterionDraftReportScreenState
       if (!mounted) {
         return;
       }
+      if (scope != _scopeKey) return;
+      _savedEdits = _currentEdits();
+      _drafts.remove(scope);
       setState(() {
         _future = Future.value(updated);
       });
@@ -167,12 +573,14 @@ class _CriterionDraftReportScreenState
         token: widget.session.token,
         studentId: widget.student.id,
         subjectId: widget.subjectId,
-        taskCode: widget.taskCode,
+        taskCode: _taskCode,
+        unitId: _unitId,
         copy: copy,
       );
       final downloaded = await downloadBinaryFile(
-        fileName: '${widget.student.name}-${widget.taskCode}-$copy-copy.pdf'
-            .replaceAll(RegExp(r'[^A-Za-z0-9.-]+'), '-'),
+        fileName:
+            '${widget.student.name}-${_unit?.title ?? "unassigned"}-$_taskCode-$copy-copy.pdf'
+                .replaceAll(RegExp(r'[^A-Za-z0-9.-]+'), '-'),
         bytes: bytes,
         mimeType: 'application/pdf',
       );
@@ -231,6 +639,8 @@ class _CriterionDraftReportScreenState
   }
 
   Future<void> _openMarking(String resultPackageId) async {
+    if (_busy) return;
+    final scope = _scopeKey;
     if (resultPackageId.trim().isEmpty) {
       return;
     }
@@ -242,6 +652,33 @@ class _CriterionDraftReportScreenState
       }
     }
     if (mission == null) {
+      try {
+        final pathway = await widget.api.fetchTeacherMissionPathway(
+          token: widget.session.token,
+          studentId: widget.student.id,
+          subjectId: widget.subjectId,
+        );
+        mission = pathway.missions
+            .where((item) => item.latestResultPackageId == resultPackageId)
+            .firstOrNull;
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(error.toString())));
+        }
+        return;
+      }
+    }
+    if (!mounted || scope != _scopeKey) return;
+    if (mission == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'This evidence is no longer current. Refresh the report.',
+          ),
+        ),
+      );
       return;
     }
     await Navigator.of(context).push(
@@ -265,13 +702,15 @@ class _CriterionDraftReportScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppPalette.backgroundTop,
+      backgroundColor: Theme.of(context).brightness == Brightness.dark
+          ? Theme.of(context).scaffoldBackgroundColor
+          : AppPalette.backgroundTop,
       appBar: AppBar(
-        title: Text('${widget.taskCode} Report'),
+        title: Text(_heading, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
           IconButton(
             tooltip: 'Refresh report',
-            onPressed: _refresh,
+            onPressed: _busy ? null : _refresh,
             icon: const Icon(Icons.refresh_rounded),
           ),
         ],
@@ -280,26 +719,44 @@ class _CriterionDraftReportScreenState
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return ListView(
+              padding: const EdgeInsets.all(AppSpacing.screen),
+              children: [
+                if (_navigation != null) _navigationPanel(),
+                const Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              ],
+            );
           }
           if (snapshot.hasError || snapshot.data == null) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.screen),
-                child: SoftPanel(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(snapshot.error?.toString() ?? 'Report unavailable.'),
-                      const SizedBox(height: AppSpacing.item),
-                      TextButton(
-                        onPressed: _refresh,
-                        child: const Text('Retry'),
-                      ),
-                    ],
+            return ListView(
+              children: [
+                if (_navigation != null)
+                  Padding(
+                    padding: const EdgeInsets.all(AppSpacing.screen),
+                    child: _navigationPanel(),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.all(AppSpacing.screen),
+                  child: SoftPanel(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          snapshot.error?.toString() ?? 'Report unavailable.',
+                        ),
+                        const SizedBox(height: AppSpacing.item),
+                        TextButton(
+                          onPressed: _busy ? null : _refresh,
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
+              ],
             );
           }
           final report = snapshot.data!;
@@ -307,10 +764,15 @@ class _CriterionDraftReportScreenState
           return ListView(
             padding: const EdgeInsets.all(AppSpacing.screen),
             children: [
-              Text(
-                report.title.replaceAll(' Draft Report', ' Report'),
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
+              _navigationPanel(),
+              if (!report.hasSubmittedEvidence)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 16),
+                  child: Text(
+                    'No evidence submitted',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
               const SizedBox(height: AppSpacing.item),
               _ReportSection(
                 title: 'Learning objective',
@@ -319,6 +781,9 @@ class _CriterionDraftReportScreenState
                   children: [
                     TextField(
                       key: const Key('criterion_wording_field'),
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                       controller: _criterionWordingController,
                       minLines: 3,
                       maxLines: 8,
@@ -431,7 +896,17 @@ class _CriterionDraftReportScreenState
                       (question) => Padding(
                         padding: const EdgeInsets.only(top: AppSpacing.item),
                         child: SoftPanel(
-                          colors: const [Color(0xFFF8FBFF), Color(0xFFEEF5FF)],
+                          colors:
+                              Theme.of(context).brightness == Brightness.dark
+                              ? [
+                                  Theme.of(
+                                    context,
+                                  ).colorScheme.surfaceContainerLow,
+                                  Theme.of(
+                                    context,
+                                  ).colorScheme.surfaceContainerLow,
+                                ]
+                              : const [Color(0xFFF8FBFF), Color(0xFFEEF5FF)],
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -458,7 +933,9 @@ class _CriterionDraftReportScreenState
                                   ),
                                   child: DecoratedBox(
                                     decoration: BoxDecoration(
-                                      color: Colors.white,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.surface,
                                       borderRadius: BorderRadius.circular(18),
                                       border: Border.all(
                                         color: const Color(0xFFD7E2F0),
@@ -596,7 +1073,7 @@ class _CriterionDraftReportScreenState
               GradientButton(
                 label: _saving ? 'Saving report...' : 'Save report updates',
                 colors: AppPalette.teacherGradient,
-                onPressed: _saving ? () {} : () => _saveDraft(report),
+                onPressed: _busy ? () {} : () => _saveDraft(report),
               ),
               const SizedBox(height: AppSpacing.compact),
               LayoutBuilder(
@@ -612,9 +1089,7 @@ class _CriterionDraftReportScreenState
                         width: buttonWidth,
                         child: OutlinedButton.icon(
                           key: const Key('export_student_report_copy'),
-                          onPressed: _exportingCopies.contains('student')
-                              ? null
-                              : () => _exportPdf('student'),
+                          onPressed: _busy ? null : () => _exportPdf('student'),
                           icon: const Icon(Icons.school_rounded),
                           label: Text(
                             _exportingCopies.contains('student')
@@ -627,9 +1102,7 @@ class _CriterionDraftReportScreenState
                         width: buttonWidth,
                         child: OutlinedButton.icon(
                           key: const Key('export_teacher_report_copy'),
-                          onPressed: _exportingCopies.contains('teacher')
-                              ? null
-                              : () => _exportPdf('teacher'),
+                          onPressed: _busy ? null : () => _exportPdf('teacher'),
                           icon: const Icon(Icons.picture_as_pdf_rounded),
                           label: Text(
                             _exportingCopies.contains('teacher')
@@ -671,6 +1144,12 @@ class _ReportSection extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.item),
       child: SoftPanel(
+        colors: Theme.of(context).brightness == Brightness.dark
+            ? [
+                Theme.of(context).colorScheme.surface,
+                Theme.of(context).colorScheme.surface,
+              ]
+            : null,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -701,7 +1180,9 @@ class _ObjectiveResultRow extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(AppSpacing.item),
       decoration: BoxDecoration(
-        color: const Color(0xFFF7FAFF),
+        color: Theme.of(context).brightness == Brightness.dark
+            ? Theme.of(context).colorScheme.surfaceContainerLow
+            : const Color(0xFFF7FAFF),
         borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
       ),
       child: Column(
@@ -738,7 +1219,12 @@ class _LabelledSelectableText extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: Theme.of(context).textTheme.labelLarge),
+          Text(
+            label,
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              color: Theme.of(context).colorScheme.onSurface,
+            ),
+          ),
           const SizedBox(height: 4),
           SafeLinkText(text.trim().isEmpty ? 'Pending' : text),
         ],
@@ -770,7 +1256,9 @@ class _CopyableEvidence extends StatelessWidget {
               Expanded(
                 child: Text(
                   label,
-                  style: Theme.of(context).textTheme.labelLarge,
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurface,
+                  ),
                 ),
               ),
               TextButton.icon(
@@ -807,7 +1295,9 @@ class _EvidenceHistoryNote extends StatelessWidget {
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFFF6F8FB),
+        color: Theme.of(context).brightness == Brightness.dark
+            ? Theme.of(context).colorScheme.surfaceContainerLow
+            : const Color(0xFFF6F8FB),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: const Color(0xFFDCE3EC)),
       ),
@@ -945,7 +1435,7 @@ class _CalculationMetric extends StatelessWidget {
             value,
             key: valueKey,
             style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              color: AppPalette.navy,
+              color: Theme.of(context).colorScheme.onSurface,
               fontWeight: FontWeight.w800,
             ),
           ),
@@ -992,7 +1482,9 @@ class _CalculationRow extends StatelessWidget {
         ? 'Pending'
         : row.contribution!.toStringAsFixed(2);
     final resultStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
-      color: row.contribution == null ? AppPalette.textMuted : AppPalette.navy,
+      color: row.contribution == null
+          ? Theme.of(context).colorScheme.onSurfaceVariant
+          : Theme.of(context).colorScheme.onSurface,
       fontWeight: FontWeight.w700,
     );
 
@@ -1002,7 +1494,9 @@ class _CalculationRow extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xFFF7FAFF),
+        color: Theme.of(context).brightness == Brightness.dark
+            ? Theme.of(context).colorScheme.surfaceContainerLow
+            : const Color(0xFFF7FAFF),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: const Color(0xFFE2E9F4)),
       ),
@@ -1094,4 +1588,27 @@ class _CalculationTotalRow extends StatelessWidget {
             ),
     );
   }
+}
+
+// WHAT: In-memory edits for one report scope. WHY: Switching must not lose or
+// cross-fill unsaved comments. HOW: Restore by exact unit ID and criterion code.
+class _ReportEdits {
+  const _ReportEdits(
+    this.wording,
+    this.essayComment,
+    this.nextTime,
+    this.theory,
+  );
+  final String wording;
+  final String essayComment;
+  final String nextTime;
+  final Map<int, String> theory;
+
+  bool sameAs(_ReportEdits? other) =>
+      other != null &&
+      wording == other.wording &&
+      essayComment == other.essayComment &&
+      nextTime == other.nextTime &&
+      theory.length == other.theory.length &&
+      theory.entries.every((entry) => other.theory[entry.key] == entry.value);
 }

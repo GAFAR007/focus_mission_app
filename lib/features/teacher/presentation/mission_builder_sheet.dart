@@ -27,6 +27,7 @@ import '../../../core/utils/focus_mission_api.dart';
 import '../../../core/utils/youtube_video.dart';
 import '../../../shared/models/focus_mission_models.dart';
 import '../../../shared/models/mission_display_name.dart';
+import '../../../shared/widgets/essay_question_panel.dart';
 import '../../../shared/widgets/learning_video_card.dart';
 import '../../../shared/widgets/question_evidence_panel.dart';
 import '../../../shared/widgets/question_picture_editor.dart';
@@ -168,6 +169,8 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
   late final TextEditingController _titleController;
   final TextEditingController _unitTextController = TextEditingController();
   final TextEditingController _teacherNoteController = TextEditingController();
+  final TextEditingController _essayLearningLinkController =
+      TextEditingController();
 
   String _difficulty = 'medium';
   int _questionCount = 5;
@@ -294,6 +297,7 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
     _titleController.dispose();
     _unitTextController.dispose();
     _teacherNoteController.dispose();
+    _essayLearningLinkController.dispose();
     for (final editor in _questionEditors) {
       editor.dispose();
     }
@@ -1775,6 +1779,42 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        EssayQuestionPanel(
+          api: widget.api,
+          token: widget.session.token,
+          missionId: _draftMission!.id,
+          taskCodes: _selectedTaskCodes,
+          asTeacher: true,
+          learningResourceUrl: _essayLearningLinkController.text,
+        ),
+        const SizedBox(height: 12),
+        TextFormField(
+          key: const ValueKey('essay-learning-link'),
+          controller: _essayLearningLinkController,
+          decoration: const InputDecoration(
+            labelText: 'Teacher learning link (optional)',
+            hintText: 'https://…',
+            helperText: 'Shown before the student starts writing.',
+            helperMaxLines: 2,
+          ),
+          keyboardType: TextInputType.url,
+          maxLength: 2048,
+          validator: (value) =>
+              value == null ||
+                  value.trim().isEmpty ||
+                  essayLearningUri(value) != null
+              ? null
+              : 'Use a full http or https learning link.',
+          onChanged: (value) {
+            // WHY: Reuse the draft JSON save path and preserve all guided content.
+            final next = _cloneEssayDraftJson();
+            if (next != null) {
+              next['learningResourceUrl'] = value.trim();
+              _applyEssayDraftJsonUpdate(next);
+            }
+          },
+        ),
+        const SizedBox(height: 12),
         SoftPanel(
           solid: true,
           colors: const [Colors.white],
@@ -4204,6 +4244,8 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
     }
     _titleController.text = mission.displayTitle;
     _teacherNoteController.text = mission.teacherNote;
+    _essayLearningLinkController.text =
+        (mission.draftJson?['learningResourceUrl'] ?? '').toString();
     _unitTextController.text = mission.sourceUnitText;
     _rawUploadedSourceText = mission.sourceRawText.trim();
     _selectedSourceFileName = mission.sourceFileName;

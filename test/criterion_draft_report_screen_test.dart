@@ -22,9 +22,30 @@ import 'package:focus_mission_app/shared/models/focus_mission_models.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+Map<String, dynamic> navigationJson() => {
+  'subject': {'id': 'subject-id', 'name': 'Business'},
+  'units': [
+    {
+      'id': 'unit-11',
+      'title': 'Unit 11',
+      'workCount': 2,
+      'criteria': [
+        {
+          'code': 'P1',
+          'group': 'Pass',
+          'description': 'Explain how a business operates online.',
+        },
+      ],
+    },
+  ],
+};
+
 Map<String, dynamic> reportJson({String essayComment = 'Original feedback'}) {
   return {
-    'title': 'Sudais Dahir - P1 Business Online Report',
+    'title': 'Business – Unit 11',
+    'subject': {'id': 'subject-id', 'name': 'Business'},
+    'unit': {'id': 'unit-11', 'title': 'Unit 11'},
+    'hasSubmittedEvidence': true,
     'taskCode': 'P1',
     'criterionWording': 'Explain how a business operates online.',
     'criterionWordingAvailable': true,
@@ -174,6 +195,9 @@ void main() {
     final requestedCopies = <String>[];
     final api = FocusMissionApi(
       client: MockClient((request) async {
+        if (request.url.path.endsWith('/report-navigation')) {
+          return http.Response(jsonEncode(navigationJson()), 200);
+        }
         if (request.url.path.endsWith('/draft-report.pdf')) {
           requestedCopies.add(request.url.queryParameters['copy'] ?? '');
           return http.Response.bytes(
@@ -226,6 +250,11 @@ void main() {
       find.widgetWithText(SelectableText, 'Exact student essay wording.'),
       findsOneWidget,
     );
+    await tester.scrollUntilVisible(
+      find.text('Exact theory answer.'),
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(
       find.widgetWithText(SelectableText, 'Exact theory answer.'),
       findsOneWidget,
@@ -234,6 +263,11 @@ void main() {
     expect(find.byKey(const Key('evidence_history_move')), findsOneWidget);
     expect(find.byKey(const Key('evidence_history_redo')), findsOneWidget);
     final criterionWording = find.byKey(const Key('criterion_wording_field'));
+    await tester.scrollUntilVisible(
+      criterionWording,
+      -400,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(criterionWording, findsOneWidget);
     await tester.enterText(criterionWording, 'Updated P1 learning objective.');
     final comment = find.byKey(const Key('essay_report_comment'));
@@ -300,6 +334,9 @@ void main() {
     var reportReads = 0;
     final api = FocusMissionApi(
       client: MockClient((request) async {
+        if (request.url.path.endsWith('/report-navigation')) {
+          return http.Response(jsonEncode(navigationJson()), 200);
+        }
         reportReads += 1;
         final response = reportJson();
         if (reportReads > 1) {

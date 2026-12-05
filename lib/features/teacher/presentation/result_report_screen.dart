@@ -11,7 +11,8 @@
  * Fetch the result package by id, render meta + evidence dynamically by source
  * and format, upload report screenshots or work files, save teacher review
  * scores, and call send endpoint with chosen channels. Use the downloaded
- * report visual tokens for compact white sections and responsive metadata.
+ * report visual tokens for compact white sections and responsive metadata, with
+ * bold high-contrast questions and expected answers in each theory review.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
@@ -944,9 +945,9 @@ class _ResultReportScreenState extends State<ResultReportScreen> {
                   const SizedBox(height: 8),
                   Text(
                     (question['questionText'] ?? '').toString(),
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: AppPalette.navy,
-                      fontWeight: FontWeight.w700,
+                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                      color: ResultReportVisualTokens.navy,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                   if (learnFirst.isNotEmpty) ...[
@@ -978,9 +979,9 @@ class _ResultReportScreenState extends State<ResultReportScreen> {
                     const SizedBox(height: 4),
                     Text(
                       expectedAnswer,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppPalette.mint.withValues(alpha: 0.95),
-                        fontWeight: FontWeight.w700,
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        color: ResultReportVisualTokens.success,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ],
@@ -2723,9 +2724,9 @@ class _TheoryEvidence extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     (question['questionText'] ?? '').toString(),
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: AppPalette.navy,
-                      fontWeight: FontWeight.w700,
+                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                      color: ResultReportVisualTokens.navy,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                   if (learnFirst.trim().isNotEmpty) ...[
@@ -2770,9 +2771,9 @@ class _TheoryEvidence extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       expectedAnswer,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppPalette.mint.withValues(alpha: 0.95),
-                        fontWeight: FontWeight.w700,
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        color: ResultReportVisualTokens.success,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ],
@@ -3506,9 +3507,9 @@ class _TeacherTheoryEvidenceCard extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             (question['questionText'] ?? '').toString(),
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: AppPalette.navy,
-              fontWeight: FontWeight.w700,
+            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+              color: ResultReportVisualTokens.navy,
+              fontWeight: FontWeight.w800,
             ),
           ),
           const SizedBox(height: 10),
@@ -3550,7 +3551,13 @@ class _TeacherTheoryEvidenceCard extends StatelessWidget {
               style: Theme.of(context).textTheme.labelMedium,
             ),
             const SizedBox(height: 4),
-            Text(question['expectedAnswer'].toString()),
+            Text(
+              question['expectedAnswer'].toString(),
+              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                color: ResultReportVisualTokens.success,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
           ],
           if (teacherFeedback.isNotEmpty) ...[
             const SizedBox(height: 10),

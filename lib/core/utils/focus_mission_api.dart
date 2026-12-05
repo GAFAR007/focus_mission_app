@@ -1331,6 +1331,26 @@ class FocusMissionApi {
     return StartedMission.fromJson(json);
   }
 
+  Future<EssayContextData> fetchEssayContext({
+    required String token,
+    required String missionId,
+    bool asTeacher = false,
+    List<String>? taskCodes,
+  }) async {
+    final contextQuery = asTeacher && taskCodes != null
+        ? '?${Uri(queryParameters: {'taskCodes': taskCodes.join(',')}).query}'
+        : '';
+    final json = await _requestJson(
+      'GET',
+      '/${asTeacher ? 'teacher' : 'student'}/missions/$missionId/essay-context$contextQuery',
+      token: token,
+    );
+    return EssayContextData.fromJson(
+      (json['essayContext'] as Map<dynamic, dynamic>? ?? const {})
+          .cast<String, dynamic>(),
+    );
+  }
+
   Future<MissionWorkDraftData> fetchMissionWorkDraft({
     required String token,
     required String missionId,
@@ -2646,15 +2666,45 @@ class FocusMissionApi {
     );
   }
 
+  Future<CriterionReportNavigation> fetchReportNavigation({
+    required String token,
+    required String studentId,
+    required String subjectId,
+  }) async {
+    final json = await _requestJson(
+      'GET',
+      '/teacher/students/$studentId/subjects/$subjectId/report-navigation',
+      token: token,
+    );
+    return CriterionReportNavigation.fromJson(json);
+  }
+
+  Future<CriterionReportNavigation> saveReportUnitNumber({
+    required String token,
+    required String studentId,
+    required String subjectId,
+    required int unitNumber,
+    bool assignUnassigned = false,
+  }) async {
+    final json = await _requestJson(
+      'POST',
+      '/teacher/students/$studentId/subjects/$subjectId/report-units',
+      token: token,
+      body: {'unitNumber': unitNumber, 'assignUnassigned': assignUnassigned},
+    );
+    return CriterionReportNavigation.fromJson(json);
+  }
+
   Future<CriterionDraftReportData> fetchCriterionDraftReport({
     required String token,
     required String studentId,
     required String subjectId,
     required String taskCode,
+    String unitId = '',
   }) async {
     final json = await _requestJson(
       'GET',
-      '/teacher/students/$studentId/subjects/$subjectId/task-focus/$taskCode/draft-report',
+      '/teacher/students/$studentId/subjects/$subjectId/task-focus/$taskCode/draft-report?unitId=${Uri.encodeQueryComponent(unitId.isEmpty ? 'unassigned' : unitId)}',
       token: token,
     );
     return CriterionDraftReportData.fromJson(
@@ -2668,6 +2718,7 @@ class FocusMissionApi {
     required String studentId,
     required String subjectId,
     required String taskCode,
+    String unitId = '',
     required String criterionWording,
     required String essayTeacherComment,
     required String essayNextTime,
@@ -2675,7 +2726,7 @@ class FocusMissionApi {
   }) async {
     final json = await _requestJson(
       'PUT',
-      '/teacher/students/$studentId/subjects/$subjectId/task-focus/$taskCode/draft-report',
+      '/teacher/students/$studentId/subjects/$subjectId/task-focus/$taskCode/draft-report?unitId=${Uri.encodeQueryComponent(unitId.isEmpty ? 'unassigned' : unitId)}',
       token: token,
       body: {
         'criterionWording': criterionWording,
@@ -2695,12 +2746,18 @@ class FocusMissionApi {
     required String studentId,
     required String subjectId,
     required String taskCode,
+    String unitId = '',
     required String copy,
   }) async {
     final baseUri = Uri.parse(
       '${ApiConfig.baseUrl}/teacher/students/$studentId/subjects/$subjectId/task-focus/$taskCode/draft-report.pdf',
     );
-    final uri = baseUri.replace(queryParameters: {'copy': copy});
+    final uri = baseUri.replace(
+      queryParameters: {
+        'copy': copy,
+        'unitId': unitId.isEmpty ? 'unassigned' : unitId,
+      },
+    );
     final response = await _client.get(
       uri,
       headers: {'Authorization': 'Bearer $token'},
