@@ -1,6 +1,25 @@
 {
-  "version": "2.18.1",
+  "version": "2.18.2",
   "releases": [
+    {
+      "version": "2.18.2",
+      "previousVersion": "2.18.1",
+      "releasedAt": "2026-12-05T14:57:50.195Z",
+      "title": "UK dates and marked half-term reports",
+      "changes": {
+        "new": [],
+        "improved": [
+          "Use DD/MM/YYYY when entering school dates and viewing report dates."
+        ],
+        "fixed": [
+          "Half-term ZIPs now use the final marking date and show both submission and marking dates."
+        ]
+      },
+      "source": {
+        "frontend": "2331891beab66b8b32221b45342418a484c96df5",
+        "backend": "daeb0c4467ba5b6491984f75f36afde565a86de7"
+      }
+    },
     {
       "version": "2.18.1",
       "previousVersion": "2.18.0",
