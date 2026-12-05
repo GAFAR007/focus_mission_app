@@ -462,8 +462,9 @@ class _CriterionDraftReportScreenState
           onChanged: _busy
               ? null
               : (wording) {
-                  if (wording != null)
+                  if (wording != null) {
                     _criterionWordingController.text = wording;
+                  }
                 },
         ),
       ),
