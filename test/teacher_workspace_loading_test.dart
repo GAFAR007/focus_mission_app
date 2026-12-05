@@ -1220,6 +1220,9 @@ void main() {
         ),
       );
       expect(find.text('No certification objectives set yet.'), findsOneWidget);
+      // WHY: The responsive roster scrolls its search controls with the cards.
+      await tester.ensureVisible(find.byType(TextField));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'year 11');
       await tester.pump();
       expect(find.text('1 of 2 assigned students'), findsOneWidget);
