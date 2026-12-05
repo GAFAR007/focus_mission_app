@@ -1,6 +1,29 @@
 {
-  "version": "2.11.1",
+  "version": "2.12.0",
   "releases": [
+    {
+      "version": "2.12.0",
+      "previousVersion": "2.11.1",
+      "releasedAt": "2026-12-05T07:51:03.398Z",
+      "title": "Unit reports and clearer essay questions",
+      "changes": {
+        "new": [
+          "Switch between units and grouped Pass, Merit and Distinction criteria in student reports.",
+          "Save unit numbers and explicitly link unassigned report work.",
+          "Show the essay learning objective with a teacher-provided learning link."
+        ],
+        "improved": [
+          "Questions and expected answers are bold, and essay report labels are easier to read."
+        ],
+        "fixed": [
+          "Keep evidence, learning objectives, comments and exports separate for each unit and assessment criterion."
+        ]
+      },
+      "source": {
+        "frontend": "9e9bef3f66258e4417bdcb6135ad2e38726aac4b",
+        "backend": "6915a411172f7b3ee0f9d08e73d53973152dcc5f"
+      }
+    },
     {
       "version": "2.11.1",
       "previousVersion": "2.11.0",
