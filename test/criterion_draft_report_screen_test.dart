@@ -40,7 +40,10 @@ Map<String, dynamic> navigationJson() => {
   ],
 };
 
-Map<String, dynamic> reportJson({String essayComment = 'Original feedback'}) {
+Map<String, dynamic> reportJson({
+  String essayComment = 'Original feedback',
+  bool includeReferenceMissions = false,
+}) {
   return {
     'title': 'Business – Unit 11',
     'subject': {'id': 'subject-id', 'name': 'Business'},
@@ -70,7 +73,7 @@ Map<String, dynamic> reportJson({String essayComment = 'Original feedback'}) {
     'essay': {
       'status': 'scored',
       'resultPackageId': 'essay-result',
-      'missionId': 'essay-mission',
+      if (includeReferenceMissions) 'missionId': 'essay-mission',
       'question': 'Explain how online businesses reach customers.',
       'finalEssayText': 'Exact student essay wording.',
       'scoreCorrect': 19,
@@ -88,7 +91,7 @@ Map<String, dynamic> reportJson({String essayComment = 'Original feedback'}) {
     'theory': {
       'status': 'scored',
       'resultPackageId': 'theory-result',
-      'missionId': 'theory-mission',
+      if (includeReferenceMissions) 'missionId': 'theory-mission',
       'percent': 71,
       'passed': true,
       'history': {
@@ -219,13 +222,18 @@ void main() {
         if (request.method == 'PUT') {
           savedBody = jsonDecode(request.body) as Map<String, dynamic>;
           return http.Response(
-            jsonEncode({'report': reportJson(essayComment: 'Edited comment')}),
+            jsonEncode({
+              'report': reportJson(
+                essayComment: 'Edited comment',
+                includeReferenceMissions: true,
+              ),
+            }),
             200,
             headers: const {'content-type': 'application/json'},
           );
         }
         return http.Response(
-          jsonEncode({'report': reportJson()}),
+          jsonEncode({'report': reportJson(includeReferenceMissions: true)}),
           200,
           headers: const {'content-type': 'application/json'},
         );
