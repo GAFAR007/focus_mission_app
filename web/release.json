@@ -1,6 +1,27 @@
 {
-  "version": "2.15.0",
+  "version": "2.16.0",
   "releases": [
+    {
+      "version": "2.16.0",
+      "previousVersion": "2.15.0",
+      "releasedAt": "2026-12-05T12:07:56.872Z",
+      "title": "Student progress update and term filters",
+      "changes": {
+        "new": [
+          "Filter the all-student progress list by Autumn, Spring or Summer and year.",
+          "Sort students by their latest saved work update."
+        ],
+        "improved": [
+          "See the last work update date beside each student.",
+          "Reach the filters and student list on smaller screens while Close stays visible."
+        ],
+        "fixed": []
+      },
+      "source": {
+        "frontend": "17856b7a147109a34a8acbd3a135578719618e63",
+        "backend": "fe2bc2bd64ba0aac03179ba78cac6b27eba0c1a3"
+      }
+    },
     {
       "version": "2.15.0",
       "previousVersion": "2.14.0",
