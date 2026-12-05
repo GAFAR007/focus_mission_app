@@ -19,7 +19,7 @@
  * Each learner can download a section-editable consolidation PowerPoint.
  * Each student row offers a static teacher PDF, editable student PowerPoint,
  * and PDF ZIP of current Task Focus reports and evidence grouped by unit.
- * Teacher list filters use saved-work timestamps and explicit reporting terms.
+ * Teacher list buttons use saved-work dates and the school’s configured half-terms.
  * Task Focus ZIP selection uses school-configured half-terms and marked work.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
@@ -8698,7 +8698,10 @@ class _AllStudentCertificationDialogState
   String _query = '';
   String _updateSort = 'name';
   String _updateTerm = 'all';
-  int _updateYear = DateTime.now().toUtc().year;
+  List<SchoolReportingCalendar> _reportingCalendars = [];
+  String? _academicYear;
+  bool _calendarsLoading = true;
+  bool _calendarError = false;
 
   SubjectCertificationSummary? _latestWorkUpdate(String studentId) {
     SubjectCertificationSummary? latest;
@@ -8725,129 +8728,254 @@ class _AllStudentCertificationDialogState
     if (on == null || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(on)) {
       return false;
     }
-    final year = int.parse(on.substring(0, 4));
-    final month = int.parse(on.substring(5, 7));
-    return year == _updateYear &&
-        switch (_updateTerm) {
-          'autumn' => month >= 9 && month <= 12,
-          'spring' => month >= 1 && month <= 3,
-          'summer' => month >= 4 && month <= 8,
-          _ => false,
-        };
+    final period = _selectedHalfTerm;
+    return period != null &&
+        on.compareTo(period.startDate) >= 0 &&
+        on.compareTo(period.endDate) <= 0;
   }
 
-  Future<void> _showUpdateFilters() async {
-    var sort = _updateSort;
-    var term = _updateTerm;
-    var year = _updateYear;
-    final years = <int>{DateTime.now().toUtc().year, year};
-    for (final student in _students) {
-      final on = _latestWorkUpdate(student.id)?.latestWorkUpdatedOn;
-      final value = on == null ? null : int.tryParse(on.split('-').first);
-      if (value != null) years.add(value);
+  SchoolReportingCalendar? get _selectedCalendar {
+    for (final calendar in _reportingCalendars) {
+      if (calendar.academicYear == _academicYear) return calendar;
     }
-    final orderedYears = years.toList()..sort((a, b) => b.compareTo(a));
-    final selected = await showDialog<({String sort, String term, int year})>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, update) => AlertDialog(
-          title: const Text('Filter students'),
-          scrollable: true,
-          content: SizedBox(
-            width: 360,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+    return null;
+  }
+
+  SchoolHalfTerm? get _selectedHalfTerm {
+    for (final period in _selectedCalendar?.halfTerms ?? <SchoolHalfTerm>[]) {
+      if (period.name == _updateTerm) return period;
+    }
+    return null;
+  }
+
+  // WHAT: Load exact school half-term boundaries through the teacher read API.
+  // WHY: Holiday gaps and academic years cannot be inferred from month numbers.
+  // HOW: Keep this independent of roster loading and never write calendar data.
+  Future<void> _loadReportingCalendars() async {
+    setState(() {
+      _calendarsLoading = true;
+      _calendarError = false;
+    });
+    try {
+      final calendars = await widget.api.fetchTeacherReportingCalendars(
+        token: widget.session.token,
+      );
+      if (!mounted) return;
+      calendars.sort((a, b) => b.academicYear.compareTo(a.academicYear));
+      final today = DateTime.now().toIso8601String().substring(0, 10);
+      String? currentYear;
+      for (final calendar in calendars) {
+        final dates = calendar.halfTerms;
+        if (dates.isNotEmpty &&
+            dates.any((p) => p.startDate.compareTo(today) <= 0) &&
+            dates.any((p) => p.endDate.compareTo(today) >= 0)) {
+          currentYear = calendar.academicYear;
+          break;
+        }
+      }
+      setState(() {
+        _reportingCalendars = calendars;
+        _academicYear = calendars.any((c) => c.academicYear == _academicYear)
+            ? _academicYear
+            : currentYear ??
+                  (calendars.isEmpty ? null : calendars.first.academicYear);
+        if (_updateTerm != 'all' && _selectedHalfTerm == null) {
+          _updateTerm = 'all';
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _calendarError = true);
+    } finally {
+      if (mounted) setState(() => _calendarsLoading = false);
+    }
+  }
+
+  // WHAT: One-tap before/after-break buttons replace the separate Filter dialog.
+  // WHY: All six saved periods should be discoverable and apply immediately.
+  // HOW: Change only roster presentation; downloads retain their own scope.
+  Widget _buildUpdateFilters(int visibleStudents) {
+    final calendar = _selectedCalendar;
+    final selected = _selectedHalfTerm;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth >= 540
+                ? (constraints.maxWidth - 12) / 2
+                : constraints.maxWidth;
+            return Wrap(
+              spacing: 12,
+              runSpacing: 12,
               children: [
-                DropdownButtonFormField<String>(
-                  key: const Key('student_update_sort'),
-                  initialValue: sort,
-                  decoration: const InputDecoration(labelText: 'Sort by'),
-                  isExpanded: true,
-                  items: const [
-                    DropdownMenuItem(
-                      value: 'name',
-                      child: Text('Student name'),
+                if (calendar != null)
+                  SizedBox(
+                    width: width,
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey('student_update_year_$_academicYear'),
+                      initialValue: _academicYear,
+                      decoration: const InputDecoration(
+                        labelText: 'Academic year',
+                      ),
+                      isExpanded: true,
+                      isDense: false,
+                      itemHeight: null,
+                      items: [
+                        for (final value in _reportingCalendars)
+                          DropdownMenuItem(
+                            value: value.academicYear,
+                            child: Text(value.academicYear),
+                          ),
+                      ],
+                      onChanged: (value) => setState(() {
+                        _academicYear = value;
+                        if (_updateTerm != 'all' && _selectedHalfTerm == null) {
+                          _updateTerm = 'all';
+                        }
+                      }),
                     ),
-                    DropdownMenuItem(
-                      value: 'latest',
-                      child: Text('Latest updated first'),
-                    ),
-                  ],
-                  onChanged: (value) => update(() => sort = value ?? 'name'),
-                ),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  key: const Key('student_update_term'),
-                  initialValue: term,
-                  decoration: const InputDecoration(
-                    labelText: 'Latest work updated in',
                   ),
-                  isExpanded: true,
-                  items: const [
-                    DropdownMenuItem(value: 'all', child: Text('All terms')),
-                    DropdownMenuItem(
-                      value: 'autumn',
-                      child: Text('Autumn · Sep–Dec'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'spring',
-                      child: Text('Spring · Jan–Mar'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'summer',
-                      child: Text('Summer · Apr–Aug'),
-                    ),
-                  ],
-                  onChanged: (value) => update(() => term = value ?? 'all'),
-                ),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<int>(
-                  key: const Key('student_update_year'),
-                  initialValue: year,
-                  decoration: const InputDecoration(labelText: 'Calendar year'),
-                  isExpanded: true,
-                  items: [
-                    for (final value in orderedYears)
-                      DropdownMenuItem(value: value, child: Text('$value')),
-                  ],
-                  onChanged: term == 'all'
-                      ? null
-                      : (value) => update(() => year = value ?? year),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Fixed reporting periods, using Europe/London dates. Filters use the latest saved work update.',
+                SizedBox(
+                  width: width,
+                  child: DropdownButtonFormField<String>(
+                    key: const Key('student_update_sort'),
+                    initialValue: _updateSort,
+                    decoration: const InputDecoration(labelText: 'Sort by'),
+                    isExpanded: true,
+                    isDense: false,
+                    itemHeight: null,
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'name',
+                        child: Text('Student name'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'latest',
+                        child: Text('Latest updated first'),
+                      ),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _updateSort = value ?? 'name'),
+                  ),
                 ),
               ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, (
-                sort: 'name',
-                term: 'all',
-                year: DateTime.now().toUtc().year,
-              )),
-              child: const Text('Reset'),
-            ),
-            FilledButton(
-              key: const Key('apply_student_update_filters'),
-              onPressed: () =>
-                  Navigator.pop(context, (sort: sort, term: term, year: year)),
-              child: const Text('Apply'),
-            ),
-          ],
+            );
+          },
         ),
-      ),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ChoiceChip(
+            key: const Key('student_half_term_all'),
+            label: const Text('All terms'),
+            selected: _updateTerm == 'all',
+            onSelected: (_) => setState(() => _updateTerm = 'all'),
+          ),
+        ),
+        if (_calendarsLoading)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Text('Loading school half-term dates…'),
+          )
+        else if (_calendarError)
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text('School half-term dates could not be loaded.'),
+              TextButton(
+                onPressed: _loadReportingCalendars,
+                child: const Text('Retry dates'),
+              ),
+            ],
+          )
+        else if (calendar == null)
+          const Text(
+            'No school half-term dates are configured. Ask school management to save them.',
+          )
+        else ...[
+          LayoutBuilder(
+            builder: (context, constraints) {
+              // WHY: Reserve the selected checkmark and scaled label width;
+              // narrow phones and larger text must never truncate a term name.
+              final label = TextPainter(
+                text: TextSpan(
+                  text: 'Autumn 2',
+                  style:
+                      ChipTheme.of(context).labelStyle ??
+                      Theme.of(context).textTheme.labelLarge,
+                ),
+                textDirection: Directionality.of(context),
+                textScaler: MediaQuery.textScalerOf(context),
+              )..layout();
+              final minimumButtonWidth = label.width + 72;
+              label.dispose();
+              final pairWidth = minimumButtonWidth * 2 + 8;
+              final width = constraints.maxWidth >= pairWidth * 3 + 24
+                  ? (constraints.maxWidth - 24) / 3
+                  : constraints.maxWidth;
+              final buttonWidth = width >= pairWidth ? (width - 8) / 2 : width;
+              return Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  for (final season in ['Autumn', 'Spring', 'Summer'])
+                    SizedBox(
+                      width: width,
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final part in [1, 2])
+                            SizedBox(
+                              width: buttonWidth,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  ChoiceChip(
+                                    key: ValueKey(
+                                      'student_half_term_$season $part',
+                                    ),
+                                    label: Text('$season $part'),
+                                    selected: _updateTerm == '$season $part',
+                                    onSelected:
+                                        calendar.halfTerms.any(
+                                          (p) => p.name == '$season $part',
+                                        )
+                                        ? (_) => setState(
+                                            () => _updateTerm = '$season $part',
+                                          )
+                                        : null,
+                                  ),
+                                  Text(
+                                    part == 1 ? 'Before break' : 'After break',
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 8),
+          Text(
+            selected == null
+                ? 'Latest saved work update · all dates'
+                : '${selected.name} · ${selected.startDate} – ${selected.endDate} · latest saved work update',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+        const SizedBox(height: 8),
+        Text('$visibleStudents of ${_students.length} assigned students'),
+      ],
     );
-    if (selected == null || !mounted) return;
-    // WHY: These controls change presentation only; downloads and server
-    // qualification totals continue to use the existing authorized evidence.
-    setState(() {
-      _updateSort = selected.sort;
-      _updateTerm = selected.term;
-      _updateYear = selected.year;
-    });
   }
 
   @override
@@ -8856,6 +8984,7 @@ class _AllStudentCertificationDialogState
     _students = [...widget.students]
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     unawaited(_loadStudents());
+    unawaited(_loadReportingCalendars());
   }
 
   Future<void> _loadStudents() async {
@@ -9483,9 +9612,17 @@ class _AllStudentCertificationDialogState
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        'All students · Certificate progress',
-                        style: Theme.of(context).textTheme.titleLarge,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) => Text(
+                          constraints.maxWidth < 500
+                              ? 'All students'
+                              : 'All students · Certificate progress',
+                          // WHY: Use the modal's actual available width so a
+                          // compact heading leaves room for enlarged-text users.
+                          style: constraints.maxWidth < 500
+                              ? Theme.of(context).textTheme.titleMedium
+                              : Theme.of(context).textTheme.titleLarge,
+                        ),
                       ),
                     ),
                     IconButton(
@@ -9500,11 +9637,26 @@ class _AllStudentCertificationDialogState
                 // short screens can reach all settings without an overflow.
                 Expanded(
                   child: CustomScrollView(
+                    key: const Key('student_certification_scroll'),
                     slivers: [
                       SliverToBoxAdapter(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
+                            LayoutBuilder(
+                              builder: (context, constraints) =>
+                                  constraints.maxWidth < 548
+                                  ? Padding(
+                                      padding: const EdgeInsets.only(bottom: 8),
+                                      child: Text(
+                                        'Certificate progress',
+                                        style: Theme.of(
+                                          context,
+                                        ).textTheme.titleMedium,
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
                             const Text(
                               'Green: passed · Yellow: awaiting review · Red: not yet passed · Blue: not started',
                             ),
@@ -9519,54 +9671,7 @@ class _AllStudentCertificationDialogState
                               ),
                             ),
                             const SizedBox(height: 8),
-                            // WHY: Keep the filter reachable on short phone screens while
-                            // allowing active settings to wrap beside the button.
-                            Row(
-                              children: [
-                                OutlinedButton.icon(
-                                  key: const Key('filter_student_updates'),
-                                  onPressed: _showUpdateFilters,
-                                  icon: const Icon(Icons.filter_list_rounded),
-                                  label: Text(
-                                    _updateSort == 'latest' ||
-                                            _updateTerm != 'all'
-                                        ? 'Filter •'
-                                        : 'Filter',
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        '${students.length} of ${_students.length} assigned students',
-                                      ),
-                                      if (MediaQuery.sizeOf(context).width >=
-                                              480 &&
-                                          (_updateSort == 'latest' ||
-                                              _updateTerm != 'all'))
-                                        Text(
-                                          [
-                                            if (_updateSort == 'latest')
-                                              'Latest updated first',
-                                            if (_updateTerm != 'all')
-                                              '${switch (_updateTerm) {
-                                                'autumn' => 'Autumn',
-                                                'spring' => 'Spring',
-                                                _ => 'Summer',
-                                              }} $_updateYear',
-                                          ].join(' · '),
-                                          style: Theme.of(
-                                            context,
-                                          ).textTheme.bodySmall,
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
+                            _buildUpdateFilters(students.length),
                             if (loaded < _students.length) ...[
                               const SizedBox(height: 8),
                               LinearProgressIndicator(

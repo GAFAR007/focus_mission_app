@@ -6,7 +6,7 @@
  * secondary responses must never overwrite a newly selected learner.
  * The all-student certification view must preserve status colours and handle
  * independent loading failures without changing the selected learner.
- * Roster filters use saved work dates, fixed UK reporting periods and explicit
+ * Roster buttons use saved work dates, school-configured half-terms and academic
  * years without changing certification totals or the three export actions.
  * HOW:
  * Use delayed HTTP fixtures to prove dependency waves, then pump the real
@@ -358,6 +358,59 @@ class _CertificationOverviewApi extends _ControlledTeacherWorkspaceApi {
   }
 
   bool noCalendar = false;
+  bool calendarFailure = false;
+
+  List<SchoolReportingCalendar> get calendars => noCalendar
+      ? []
+      : [
+          for (final year in [2026, 2025])
+            SchoolReportingCalendar(
+              academicYear: '$year-${year + 1}',
+              revision: 3,
+              halfTerms: [
+                SchoolHalfTerm(
+                  name: 'Autumn 1',
+                  startDate: '$year-09-01',
+                  endDate: '$year-10-23',
+                ),
+                SchoolHalfTerm(
+                  name: 'Autumn 2',
+                  startDate: '$year-11-02',
+                  endDate: '$year-12-18',
+                ),
+                SchoolHalfTerm(
+                  name: 'Spring 1',
+                  startDate: '${year + 1}-01-04',
+                  endDate: '${year + 1}-02-12',
+                ),
+                SchoolHalfTerm(
+                  name: 'Spring 2',
+                  startDate: '${year + 1}-02-22',
+                  endDate: '${year + 1}-03-26',
+                ),
+                SchoolHalfTerm(
+                  name: 'Summer 1',
+                  startDate: '${year + 1}-04-12',
+                  endDate: '${year + 1}-05-28',
+                ),
+                SchoolHalfTerm(
+                  name: 'Summer 2',
+                  startDate: '${year + 1}-06-07',
+                  endDate: '${year + 1}-07-23',
+                ),
+              ],
+            ),
+        ];
+
+  @override
+  Future<List<SchoolReportingCalendar>> fetchTeacherReportingCalendars({
+    required String token,
+  }) async {
+    expect(token, _session.token);
+    if (calendarFailure) throw Exception('Synthetic calendar unavailable');
+    return calendars;
+  }
+
   bool multipleUnits = false;
   final List<String> archiveScopes = [];
 
@@ -379,30 +432,7 @@ class _CertificationOverviewApi extends _ControlledTeacherWorkspaceApi {
         unitNumber: 11,
       ),
     ],
-    calendars: noCalendar
-        ? []
-        : [
-            for (final year in [2026, 2025])
-              SchoolReportingCalendar(
-                academicYear: '$year-${year + 1}',
-                revision: 3,
-                halfTerms: [
-                  for (final name in [
-                    'Autumn 1',
-                    'Autumn 2',
-                    'Spring 1',
-                    'Spring 2',
-                    'Summer 1',
-                    'Summer 2',
-                  ])
-                    SchoolHalfTerm(
-                      name: name,
-                      startDate: '$year-09-01',
-                      endDate: '$year-10-23',
-                    ),
-                ],
-              ),
-          ],
+    calendars: calendars,
   );
 
   @override
@@ -498,6 +528,39 @@ Future<void> _pumpTeacherScreen(
   await tester.pump(const Duration(milliseconds: 20));
 }
 
+// WHAT: Reach lazily built roster controls through the real scroll surface.
+// WHY: Filters scroll on phones and exports can stay busy behind their dialog.
+Future<void> _revealRosterControl(WidgetTester tester, Finder target) async {
+  if (target.evaluate().isEmpty) {
+    final scroll = find.descendant(
+      of: find.byKey(const Key('student_certification_scroll')),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is Scrollable && widget.axisDirection == AxisDirection.down,
+      ),
+    );
+    tester.state<ScrollableState>(scroll).position.jumpTo(0);
+    await tester.pump();
+  }
+  if (target.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      target,
+      200,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('student_certification_scroll')),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        ),
+      ),
+      maxScrolls: 40,
+    );
+  }
+  await tester.ensureVisible(target);
+  await tester.pump(const Duration(milliseconds: 400));
+}
+
 void main() {
   for (final width in [320.0, 1440.0]) {
     testWidgets(
@@ -545,7 +608,7 @@ void main() {
         final button = find.byKey(
           const ValueKey('certification_pdf_zip_student-a'),
         );
-        await tester.ensureVisible(button);
+        await _revealRosterControl(tester, button);
         await tester.pumpAndSettle();
         await tester.tap(button);
         await tester.pump();
@@ -601,9 +664,11 @@ void main() {
       api.requests['student-a']!.complete([_overviewCertification()]);
       api.requests['student-b']!.complete([]);
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('certification_pdf_zip_student-a')),
+      final archive = find.byKey(
+        const ValueKey('certification_pdf_zip_student-a'),
       );
+      await _revealRosterControl(tester, archive);
+      await tester.tap(archive);
       await tester.pumpAndSettle();
       expect(
         find.text(
@@ -617,7 +682,7 @@ void main() {
   );
   for (final width in [320.0, 1440.0]) {
     testWidgets(
-      'roster latest update and fixed term filters combine with search at $width',
+      'one-tap school half-terms combine with year, search and sort at $width',
       (tester) async {
         final api = _CertificationOverviewApi();
         await _pumpTeacherScreen(tester, api);
@@ -631,8 +696,8 @@ void main() {
         await tester.pump();
         api.requests['student-a']!.complete([
           _overviewCertification(
-            updatedAt: '2026-03-31T23:30:00Z',
-            updatedOn: '2026-04-01',
+            updatedAt: '2026-04-11T23:30:00Z',
+            updatedOn: '2026-04-12',
           ),
         ]);
         api.requests['student-b']!.complete([
@@ -644,9 +709,7 @@ void main() {
         await tester.pumpAndSettle();
         final overview = tester.widget(
           find.byWidgetPredicate(
-            (widget) =>
-                widget.runtimeType.toString() ==
-                '_AllStudentCertificationDialog',
+            (w) => w.runtimeType.toString() == '_AllStudentCertificationDialog',
           ),
         );
         await tester.pumpWidget(const SizedBox.shrink());
@@ -675,51 +738,102 @@ void main() {
         final beta = find.byKey(
           const ValueKey('certification_student_student-b'),
         );
+        Future<void> tapVisible(Finder f) async {
+          await _revealRosterControl(tester, f);
+          await tester.tap(f);
+          await tester.pump(const Duration(milliseconds: 400));
+        }
+
         Future<void> choose(String key, String label) async {
-          await tester.tap(find.byKey(Key(key)));
-          await tester.pumpAndSettle();
+          await tapVisible(find.byKey(Key(key)));
           await tester.tap(find.text(label).last);
           await tester.pumpAndSettle();
         }
 
-        Future<void> filter(String term, {bool latest = false}) async {
-          await tester.ensureVisible(
-            find.byKey(const Key('filter_student_updates')),
-          );
-          await tester.pumpAndSettle();
-          await tester.tap(find.byKey(const Key('filter_student_updates')));
-          await tester.pumpAndSettle();
-          if (latest) {
-            await choose('student_update_sort', 'Latest updated first');
-          }
-          await choose('student_update_term', term);
-          if (term != 'All terms') await choose('student_update_year', '2026');
-          await tester.tap(
-            find.byKey(const Key('apply_student_update_filters')),
-          );
-          await tester.pumpAndSettle();
-        }
-
+        Future<void> term(String name) =>
+            tapVisible(find.byKey(ValueKey('student_half_term_$name')));
         Finder rows() => find.byWidgetPredicate(
-          (widget) =>
-              widget.key is ValueKey<String> &&
-              (widget.key! as ValueKey<String>).value.startsWith(
+          (w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith(
                 'certification_student_',
               ),
         );
+        Future<Key?> firstRowKey() async {
+          final scrollable = tester.state<ScrollableState>(
+            find.descendant(
+              of: find.byKey(const Key('student_certification_scroll')),
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Scrollable &&
+                    widget.axisDirection == AxisDirection.down,
+              ),
+            ),
+          );
+          scrollable.position.jumpTo(0);
+          await tester.pump();
+          for (
+            var attempt = 0;
+            rows().evaluate().isEmpty && attempt < 30;
+            attempt++
+          ) {
+            scrollable.position.jumpTo(scrollable.position.pixels + 200);
+            await tester.pump();
+          }
+          return tester.widget(rows().first).key;
+        }
+
+        expect(find.byKey(const Key('filter_student_updates')), findsNothing);
+        for (final name in [
+          'Autumn 1',
+          'Autumn 2',
+          'Spring 1',
+          'Spring 2',
+          'Summer 1',
+          'Summer 2',
+        ]) {
+          expect(
+            find.byKey(ValueKey('student_half_term_$name')),
+            findsOneWidget,
+          );
+        }
         expect(
-          tester.widget(rows().first).key,
+          await firstRowKey(),
           const ValueKey('certification_student_student-a'),
         );
-        await filter('All terms', latest: true);
+        await choose('student_update_sort', 'Latest updated first');
         expect(
-          tester.widget(rows().first).key,
+          await firstRowKey(),
           const ValueKey('certification_student_student-b'),
         );
-        await filter('Summer · Apr–Aug');
+        await term('Autumn 1');
+        await _revealRosterControl(tester, beta);
+        expect(beta, findsOneWidget);
+        expect(alpha, findsNothing);
+        await _revealRosterControl(
+          tester,
+          find.text(
+            'Autumn 1 · 2026-09-01 – 2026-10-23 · latest saved work update',
+          ),
+        );
+        expect(
+          find.text(
+            'Autumn 1 · 2026-09-01 – 2026-10-23 · latest saved work update',
+          ),
+          findsOneWidget,
+        );
+        await term('Spring 1');
+        await _revealRosterControl(
+          tester,
+          find.text('No students match these filters.'),
+        );
+        expect(find.text('No students match these filters.'), findsOneWidget);
+        await term('Summer 1');
+        await choose('student_update_year_2026-2027', '2025-2026');
+        await _revealRosterControl(tester, alpha);
         expect(alpha, findsOneWidget);
         expect(beta, findsNothing);
-        expect(find.text('Last work update: 2026-04-01'), findsOneWidget);
+        expect(find.text('Last work update: 2026-04-12'), findsOneWidget);
         // WHY: A December completion stamp must not replace the actual April save.
         expect(
           find.descendant(
@@ -735,47 +849,73 @@ void main() {
         ]) {
           expect(find.byKey(ValueKey(key)), findsOneWidget);
         }
-        await filter('Spring · Jan–Mar');
-        expect(find.text('No students match these filters.'), findsOneWidget);
-        await filter('Autumn · Sep–Dec');
-        expect(beta, findsOneWidget);
-        expect(alpha, findsNothing);
-        await tester.enterText(find.byType(TextField), 'Alpha');
+        // WHY: ZIP submission dates remain explicitly selected, independent of roster update dates.
+        await tapVisible(
+          find.byKey(const ValueKey('certification_pdf_zip_student-a')),
+        );
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.byKey(const Key('download_marked_archive')),
+              )
+              .onPressed,
+          isNull,
+        );
+        await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
-        expect(find.text('No students match these filters.'), findsOneWidget);
-        await tester.enterText(find.byType(TextField), '');
-        await tester.tap(find.byKey(const Key('filter_student_updates')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Reset'));
-        await tester.pumpAndSettle();
+        await tapVisible(find.byKey(const Key('student_half_term_all')));
         expect(find.text('2 of 2 assigned students'), findsOneWidget);
         expect(
-          tester.widget(rows().first).key,
-          const ValueKey('certification_student_student-a'),
+          await firstRowKey(),
+          const ValueKey('certification_student_student-b'),
         );
-        expect(tester.takeException(), isNull);
-        // WHY: Selecting Autumn must not mix updates from different years.
+        await choose('student_update_year_2025-2026', '2026-2027');
+        await term('Autumn 1');
+        await tester.ensureVisible(find.byType(TextField));
+        await tester.enterText(find.byType(TextField), 'Alpha');
+        await tester.pumpAndSettle();
+        // WHY: Finish editing before scrolling past the text-selection overlay.
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        await _revealRosterControl(
+          tester,
+          find.text('No students match these filters.'),
+        );
+        expect(find.text('No students match these filters.'), findsOneWidget);
+        await _revealRosterControl(tester, find.byType(TextField));
+        await tester.enterText(find.byType(TextField), '');
+        await tester.pumpAndSettle();
+        await _revealRosterControl(tester, beta);
+        expect(beta, findsOneWidget);
+        // WHY: A holiday update must not leak into either neighbouring half-term.
         await tester.tap(find.byTooltip('Close certificate progress'));
         await tester.pumpAndSettle();
+        api.requests['student-a'] =
+            Completer<List<SubjectCertificationSummary>>()..complete([
+              _overviewCertification(
+                updatedAt: '2026-10-23T12:00:00Z',
+                updatedOn: '2026-10-23',
+              ),
+            ]);
         api.requests['student-b'] =
             Completer<List<SubjectCertificationSummary>>()..complete([
               _overviewCertification(
-                updatedAt: '2025-12-01T10:00:00Z',
-                updatedOn: '2025-12-01',
+                updatedAt: '2026-10-26T12:00:00Z',
+                updatedOn: '2026-10-26',
               ),
             ]);
         await tester.tap(find.text('Open students'));
         await tester.pumpAndSettle();
-        await filter('Autumn · Sep–Dec');
+        await term('Autumn 1');
+        await _revealRosterControl(tester, alpha);
+        expect(alpha, findsOneWidget, reason: 'Inclusive end date');
+        expect(beta, findsNothing);
+        await term('Autumn 2');
+        await _revealRosterControl(
+          tester,
+          find.text('No students match these filters.'),
+        );
         expect(find.text('No students match these filters.'), findsOneWidget);
-        await tester.tap(find.byKey(const Key('filter_student_updates')));
-        await tester.pumpAndSettle();
-        await choose('student_update_year', '2025');
-        await tester.tap(find.byKey(const Key('apply_student_update_filters')));
-        await tester.pumpAndSettle();
-        expect(beta, findsOneWidget);
-        expect(alpha, findsNothing);
-        // WHY: An unavailable row stays visible for retry during filtering.
         await tester.tap(find.byTooltip('Close certificate progress'));
         await tester.pumpAndSettle();
         api.requests['student-b'] =
@@ -786,12 +926,196 @@ void main() {
           Exception('Synthetic unavailable activity'),
         );
         await tester.pumpAndSettle();
-        await filter('Summer · Apr–Aug');
-        expect(find.text('2 of 2 assigned students'), findsOneWidget);
+        await term('Autumn 1');
+        expect(
+          find.text('2 of 2 assigned students'),
+          findsOneWidget,
+          reason: 'Unavailable work remains visible for retry',
+        );
         expect(tester.takeException(), isNull);
       },
     );
   }
+
+  for (final width in [320.0, 1440.0]) {
+    testWidgets(
+      'half-term buttons remain reachable on short screens and enlarged text at $width',
+      (tester) async {
+        final api = _CertificationOverviewApi();
+        await _pumpTeacherScreen(tester, api);
+        api.supplementalByStudent['student-a']!.complete(
+          _supplementalFor('student-a', 'Ready'),
+        );
+        await tester.pump();
+        await tester.tap(
+          find.byKey(const Key('view_all_students_certification')),
+        );
+        await tester.pump();
+        for (final request in api.requests.values) {
+          request.complete([
+            _overviewCertification(
+              updatedAt: '2026-09-01T12:00:00Z',
+              updatedOn: '2026-09-01',
+            ),
+          ]);
+        }
+        await tester.pumpAndSettle();
+        final overview = tester.widget(
+          find.byWidgetPredicate(
+            (w) => w.runtimeType.toString() == '_AllStudentCertificationDialog',
+          ),
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.binding.setSurfaceSize(
+          Size(width, width == 320 ? 640 : 1000),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(width == 320 ? 2 : 1)),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => overview,
+                  ),
+                  child: const Text('Open students'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open students'));
+        await tester.pumpAndSettle();
+        final close = find.byTooltip('Close certificate progress');
+        expect(close.hitTestable(), findsOneWidget);
+        for (final period in [
+          'Autumn 1',
+          'Autumn 2',
+          'Spring 1',
+          'Spring 2',
+          'Summer 1',
+          'Summer 2',
+        ]) {
+          final button = find.byKey(ValueKey('student_half_term_$period'));
+          await _revealRosterControl(tester, button);
+          expect(button.hitTestable(), findsOneWidget);
+          expect(
+            find.descendant(of: button, matching: find.text(period)),
+            findsOneWidget,
+          );
+          expect(close.hitTestable(), findsOneWidget);
+        }
+        final autumn = find.byKey(const ValueKey('student_half_term_Autumn 1'));
+        await _revealRosterControl(tester, autumn);
+        await tester.tap(autumn);
+        await tester.pumpAndSettle();
+        expect(tester.widget<ChoiceChip>(autumn).selected, isTrue);
+        expect(tester.takeException(), isNull);
+        await _revealRosterControl(
+          tester,
+          find.text('2 of 2 assigned students'),
+        );
+        expect(find.text('2 of 2 assigned students'), findsOneWidget);
+        await _revealRosterControl(
+          tester,
+          find.byKey(const Key('student_update_sort')),
+        );
+        await tester.tap(find.byKey(const Key('student_update_sort')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Latest updated first').last);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await tester.tap(close);
+        await tester.pumpAndSettle();
+        expect(find.text('All students · Certificate progress'), findsNothing);
+      },
+    );
+  }
+  testWidgets(
+    'school calendar failure can retry and missing dates never invent periods',
+    (tester) async {
+      final api = _CertificationOverviewApi()..calendarFailure = true;
+      await _pumpTeacherScreen(tester, api);
+      api.supplementalByStudent['student-a']!.complete(
+        _supplementalFor('student-a', 'Ready'),
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const Key('view_all_students_certification')),
+      );
+      await tester.pump();
+      api.requests['student-a']!.complete([]);
+      api.requests['student-b']!.complete([]);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('School half-term dates could not be loaded.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('student_half_term_Autumn 1')), findsNothing);
+      api.calendarFailure = false;
+      api.noCalendar = true;
+      await tester.tap(find.text('Retry dates'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'No school half-term dates are configured. Ask school management to save them.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('student_half_term_Autumn 1')), findsNothing);
+      expect(find.text('2 of 2 assigned students'), findsOneWidget);
+    },
+  );
+
+  test(
+    'teacher school calendar API uses authorized read route and parses exact dates',
+    () async {
+      var status = 200;
+      final api = FocusMissionApi(
+        client: MockClient((request) async {
+          expect(request.url.path, '/api/teacher/school-reporting-calendars');
+          expect(request.headers['Authorization'], 'Bearer ${_session.token}');
+          return http.Response(
+            status == 200
+                ? jsonEncode({
+                    'calendars': [
+                      {
+                        'academicYear': '2026-2027',
+                        'revision': 3,
+                        'halfTerms': [
+                          {
+                            'name': 'Autumn 1',
+                            'startDate': '2026-09-08',
+                            'endDate': '2026-10-21',
+                          },
+                        ],
+                      },
+                    ],
+                  })
+                : '{"message":"Forbidden"}',
+            status,
+          );
+        }),
+      );
+      final calendars = await api.fetchTeacherReportingCalendars(
+        token: _session.token,
+      );
+      expect(calendars.single.halfTerms.single.startDate, '2026-09-08');
+      expect(calendars.single.halfTerms.single.endDate, '2026-10-21');
+      status = 403;
+      await expectLater(
+        api.fetchTeacherReportingCalendars(token: _session.token),
+        throwsA(isA<FocusMissionApiException>()),
+      );
+    },
+  );
 
   test(
     'teacher copy API downloads PDF and rejects invalid or denied responses',
@@ -877,6 +1201,7 @@ void main() {
         final row = find.byKey(
           const ValueKey('certification_student_student-a'),
         );
+        await _revealRosterControl(tester, row);
         for (final label in [
           'Teacher copy (PDF)',
           'Student copy (editable PPTX)',
@@ -890,7 +1215,7 @@ void main() {
         final teacher = find.byKey(
           const ValueKey('certification_teacher_pdf_student-a'),
         );
-        await tester.ensureVisible(teacher);
+        await _revealRosterControl(tester, teacher);
         await tester.pumpAndSettle();
         await tester.tap(teacher);
         await tester.pump();
@@ -911,7 +1236,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Teacher PDF unavailable'), findsOneWidget);
         api.teacherCopies.remove('student-a');
-        await tester.ensureVisible(teacher);
+        await _revealRosterControl(tester, teacher);
         await tester.tap(teacher);
         await tester.pump();
         expect(api.teacherCopyStudents, ['student-a', 'student-a']);
@@ -989,6 +1314,7 @@ void main() {
       final beta = find.byKey(
         const ValueKey('certification_pdf_zip_student-b'),
       );
+      await _revealRosterControl(tester, alpha);
       await tester.tap(alpha);
       await tester.pump(const Duration(milliseconds: 400));
       expect(
@@ -1151,6 +1477,7 @@ void main() {
       final beta = find.byKey(
         const ValueKey('certification_download_student-b'),
       );
+      await _revealRosterControl(tester, alpha);
       await tester.tap(alpha);
       await tester.pump();
       expect(api.exportedStudents, ['student-a']);
@@ -1250,6 +1577,7 @@ void main() {
       final progress = find.byKey(
         const ValueKey('certification_progress_student-a_business'),
       );
+      await _revealRosterControl(tester, progress);
       final steps = tester
           .widgetList<LinearProgressIndicator>(
             find.descendant(
@@ -1290,6 +1618,10 @@ void main() {
     ]);
     api.requests['student-b']!.complete([]);
     await tester.pumpAndSettle();
+    await _revealRosterControl(
+      tester,
+      find.byKey(const ValueKey('certification_progress_student-a_business')),
+    );
     final steps = tester.widgetList<LinearProgressIndicator>(
       find.descendant(
         of: find.byKey(
@@ -1317,19 +1649,24 @@ void main() {
       await tester.pump();
       expect(api.requestedStudents, ['student-a', 'student-b']);
       final dialog = find.byType(Dialog);
-      expect(
-        find.descendant(
-          of: dialog,
-          matching: find.text('Loading certification progress…'),
-        ),
-        findsNWidgets(2),
-      );
+      for (final id in ['student-a', 'student-b']) {
+        final student = find.byKey(ValueKey('certification_student_$id'));
+        await _revealRosterControl(tester, student);
+        expect(
+          find.descendant(
+            of: student,
+            matching: find.text('Loading certification progress…'),
+          ),
+          findsOneWidget,
+        );
+      }
       api.requests['student-a']!.complete([_overviewCertification()]);
       api.requests['student-b']!.complete([]);
       await tester.pumpAndSettle();
       final alpha = find.byKey(
         const ValueKey('certification_student_student-a'),
       );
+      await _revealRosterControl(tester, alpha);
       expect(
         find.descendant(
           of: alpha,
@@ -1457,7 +1794,12 @@ void main() {
       expect(alpha, findsNothing);
       await tester.enterText(find.byType(TextField), 'nobody');
       await tester.pump();
+      await _revealRosterControl(
+        tester,
+        find.text('No students match your search.'),
+      );
       expect(find.text('No students match your search.'), findsOneWidget);
+      await _revealRosterControl(tester, find.byType(TextField));
       await tester.enterText(find.byType(TextField), '');
       final overview = tester.widget<StatefulWidget>(
         find
@@ -1487,6 +1829,8 @@ void main() {
         await tester.binding.setSurfaceSize(Size(width, 900));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: '$width px overview');
+        await _revealRosterControl(tester, find.text('P1 · 86%'));
+        await _revealRosterControl(tester, find.text('P1 · 86%'));
         expect(find.text('P1 · 86%'), findsOneWidget);
       }
     },
@@ -1508,6 +1852,7 @@ void main() {
       api.requests['student-a']!.complete([_overviewCertification()]);
       api.requests['student-b']!.completeError(Exception('Synthetic outage'));
       await tester.pumpAndSettle();
+      await _revealRosterControl(tester, find.text('P1 · 86%'));
       expect(find.text('P1 · 86%'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Certification progress could not be loaded.'),
@@ -1539,6 +1884,7 @@ void main() {
         findsNothing,
       );
       expect(find.text('No certification objectives set yet.'), findsOneWidget);
+      await _revealRosterControl(tester, find.text('P1 · 86%'));
       expect(find.text('P1 · 86%'), findsOneWidget);
     },
   );

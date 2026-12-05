@@ -2818,6 +2818,23 @@ class FocusMissionApi {
     return response.bodyBytes;
   }
 
+  Future<List<SchoolReportingCalendar>> fetchTeacherReportingCalendars({
+    required String token,
+  }) async {
+    final json = await _requestJson(
+      'GET',
+      '/teacher/school-reporting-calendars',
+      token: token,
+    );
+    return (json['calendars'] as List)
+        .map(
+          (item) => SchoolReportingCalendar.fromJson(
+            Map<String, dynamic>.from(item as Map),
+          ),
+        )
+        .toList();
+  }
+
   Future<List<SchoolReportingCalendar>> fetchSchoolReportingCalendars({
     required String token,
   }) async {
