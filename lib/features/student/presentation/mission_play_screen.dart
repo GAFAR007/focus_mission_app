@@ -30,6 +30,7 @@ import '../../../shared/widgets/gradient_button.dart';
 import '../../../shared/widgets/learning_video_card.dart';
 import '../../../shared/widgets/question_evidence_panel.dart';
 import '../../../shared/widgets/question_picture.dart';
+import '../../../shared/widgets/question_reference_panel.dart';
 import '../../../shared/widgets/soft_panel.dart';
 import 'celebration_sound_stub.dart'
     if (dart.library.html) 'celebration_sound_web.dart'
@@ -1282,6 +1283,14 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
                           title: 'Upload supporting file',
                         ),
                       ],
+                      QuestionReferencePanel(
+                        api: _api,
+                        token: widget.session.token,
+                        missionId: _mission.id,
+                        questionIndex: _currentIndex,
+                        actorId: widget.session.user.id,
+                        allowEdit: !_isSubmitting,
+                      ),
                       const SizedBox(height: AppSpacing.item),
                       GradientButton(
                         label: 'Save Answer',
@@ -1520,6 +1529,14 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
                 token: widget.session.token,
                 missionId: _mission.id,
                 taskCodes: _mission.taskCodes,
+              ),
+              QuestionReferencePanel(
+                api: _api,
+                token: widget.session.token,
+                missionId: _mission.id,
+                questionIndex: 0,
+                actorId: widget.session.user.id,
+                allowEdit: !_isSubmitting,
               ),
               const SizedBox(height: AppSpacing.section),
               SoftPanel(

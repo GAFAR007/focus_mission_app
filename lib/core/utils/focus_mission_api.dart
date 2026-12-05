@@ -1331,6 +1331,49 @@ class FocusMissionApi {
     return StartedMission.fromJson(json);
   }
 
+  Future<QuestionReferencesData> fetchQuestionReferences({
+    required String token,
+    required String missionId,
+    required int questionIndex,
+    required bool asTeacher,
+  }) async => QuestionReferencesData.fromJson(
+    await _requestJson(
+      'GET',
+      '/${asTeacher ? 'teacher' : 'student'}/missions/$missionId/questions/$questionIndex/references',
+      token: token,
+    ),
+  );
+
+  Future<QuestionReferencesData> addQuestionReference({
+    required String token,
+    required String missionId,
+    required int questionIndex,
+    required bool asTeacher,
+    required String name,
+    required String url,
+  }) async => QuestionReferencesData.fromJson(
+    await _requestJson(
+      'POST',
+      '/${asTeacher ? 'teacher' : 'student'}/missions/$missionId/questions/$questionIndex/references',
+      token: token,
+      body: {'name': name, 'url': url},
+    ),
+  );
+
+  Future<QuestionReferencesData> removeQuestionReference({
+    required String token,
+    required String missionId,
+    required int questionIndex,
+    required bool asTeacher,
+    required String referenceId,
+  }) async => QuestionReferencesData.fromJson(
+    await _requestJson(
+      'DELETE',
+      '/${asTeacher ? 'teacher' : 'student'}/missions/$missionId/questions/$questionIndex/references/$referenceId',
+      token: token,
+    ),
+  );
+
   Future<EssayContextData> fetchEssayContext({
     required String token,
     required String missionId,
@@ -2739,6 +2782,72 @@ class FocusMissionApi {
       (json['report'] as Map<dynamic, dynamic>? ?? const {})
           .cast<String, dynamic>(),
     );
+  }
+
+  Future<List<int>> exportStudentWorkArchive({
+    required String token,
+    required String studentId,
+  }) async {
+    final response = await _client.get(
+      Uri.parse(
+        '${ApiConfig.baseUrl}/teacher/students/${Uri.encodeComponent(studentId)}/task-focus-work.zip',
+      ),
+      headers: {'Authorization': 'Bearer $token'},
+    );
+    if (response.statusCode != 200) {
+      var message = 'The PDF ZIP could not be prepared. Please retry.';
+      try {
+        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+        message = (decoded['message'] ?? message).toString();
+      } catch (_) {
+        // WHY: A non-JSON proxy failure must still produce a useful message.
+      }
+      throw FocusMissionApiException(message);
+    }
+    // WHY: Never save an error page under the name of a qualification archive.
+    if (response.headers['content-type']?.split(';').first.trim() !=
+            'application/zip' ||
+        response.bodyBytes.length < 4 ||
+        response.bodyBytes[0] != 0x50 ||
+        response.bodyBytes[1] != 0x4b) {
+      throw const FocusMissionApiException(
+        'The PDF ZIP was incomplete. Please retry.',
+      );
+    }
+    return response.bodyBytes;
+  }
+
+  Future<List<int>> exportStudentPowerpoint({
+    required String token,
+    required String studentId,
+  }) async {
+    final response = await _client.get(
+      Uri.parse(
+        '${ApiConfig.baseUrl}/teacher/students/${Uri.encodeComponent(studentId)}/consolidation.pptx',
+      ),
+      headers: {'Authorization': 'Bearer $token'},
+    );
+    if (response.statusCode != 200) {
+      var message = 'PowerPoint download could not be prepared. Please retry.';
+      try {
+        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+        message = (decoded['message'] ?? message).toString();
+      } catch (_) {
+        // WHY: Proxy failures may return HTML; preserve a useful retry message.
+      }
+      throw FocusMissionApiException(message);
+    }
+    // WHY: Never save an HTML/JSON proxy response with a misleading .pptx name.
+    if (response.headers['content-type']?.split(';').first.trim() !=
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation' ||
+        response.bodyBytes.length < 4 ||
+        response.bodyBytes[0] != 0x50 ||
+        response.bodyBytes[1] != 0x4b) {
+      throw FocusMissionApiException(
+        'The PowerPoint file was incomplete. Please retry.',
+      );
+    }
+    return response.bodyBytes;
   }
 
   Future<List<int>> exportCriterionDraftReportPdf({

@@ -13,6 +13,11 @@
  * results use local search, sorting, and eight-item pages without changing data.
  * Saved results combine subject/date filters with task-focus and type filters.
  * Tests & Exams opens the selected learner's saved draft and published papers.
+ * View All Students lists assigned learners and their server-backed certification
+ * evidence using the same status chips as the selected learner. Saved profile
+ * avatars identify each row; ordered bar steps show each completed criterion.
+ * Each learner can download a section-editable consolidation PowerPoint.
+ * A separate PDF ZIP groups current Task Focus reports and evidence by unit.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
@@ -27,9 +32,11 @@ import '../../../core/constants/student_year_groups.dart';
 import '../../../core/constants/task_focus_codes.dart';
 import '../../../core/utils/auth_session_store.dart';
 import '../../../core/utils/download_text_file.dart';
+import '../../../core/utils/download_binary_file.dart';
 import '../../../core/utils/focus_mission_api.dart';
 import '../../../shared/models/focus_mission_models.dart';
 import '../../../shared/widgets/focus_scaffold.dart';
+import '../../../shared/widgets/avatar_badge.dart';
 import '../../../shared/widgets/criterion_filter_bar.dart';
 import '../../../shared/widgets/gradient_button.dart';
 import '../../../shared/widgets/notification_panel.dart';
@@ -886,6 +893,8 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                   certifications: studentCertification,
                   studentName: workspace.selectedStudent.name,
                   onEditPlan: _openCertificationPlanEditor,
+                  onViewAllStudents: () =>
+                      _openAllStudentCertification(workspace),
                 ),
                 if (!_isLoadingSupplementalWorkspace &&
                     _supplementalWorkspaceError == null) ...[
@@ -2134,6 +2143,19 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
         setState(() => _isCreatingStudent = false);
       }
     }
+  }
+
+  Future<void> _openAllStudentCertification(
+    TeacherWorkspaceData workspace,
+  ) async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => _AllStudentCertificationDialog(
+        api: _api,
+        session: _session,
+        students: workspace.students,
+      ),
+    );
   }
 
   Future<void> _openStudentPicker(TeacherWorkspaceData workspace) async {
@@ -8529,6 +8551,7 @@ class _TeacherCertificationPanel extends StatelessWidget {
     required this.certifications,
     required this.studentName,
     required this.onEditPlan,
+    required this.onViewAllStudents,
   });
 
   final TeacherWorkspaceData workspace;
@@ -8536,6 +8559,7 @@ class _TeacherCertificationPanel extends StatelessWidget {
   final List<SubjectCertificationSummary> certifications;
   final String studentName;
   final _EditTeacherCertificationPlan onEditPlan;
+  final VoidCallback onViewAllStudents;
 
   @override
   Widget build(BuildContext context) {
@@ -8552,29 +8576,55 @@ class _TeacherCertificationPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: AppPalette.navy,
-                  borderRadius: BorderRadius.circular(AppSpacing.chip),
-                ),
-                child: const Icon(
-                  Icons.workspace_premium_outlined,
-                  size: 20,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Task-focus certification',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final heading = Row(
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: AppPalette.navy,
+                      borderRadius: BorderRadius.circular(AppSpacing.chip),
+                    ),
+                    child: const Icon(
+                      Icons.workspace_premium_outlined,
+                      size: 20,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Task-focus certification',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                ],
+              );
+              final action = OutlinedButton.icon(
+                key: const Key('view_all_students_certification'),
+                onPressed: onViewAllStudents,
+                style: _missionOutlinedActionStyle(),
+                icon: const Icon(Icons.groups_outlined, size: 16),
+                label: const Text('View All Students'),
+              );
+              // WHY: Keep the overview at the top of certification without
+              // crowding the student context or squeezing the mobile heading.
+              if (constraints.maxWidth < 600) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [heading, const SizedBox(height: 8), action],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: heading),
+                  const SizedBox(width: 12),
+                  action,
+                ],
+              );
+            },
           ),
           const SizedBox(height: 4),
           Text(
@@ -8610,6 +8660,488 @@ class _TeacherCertificationPanel extends StatelessWidget {
               );
             }),
         ],
+      ),
+    );
+  }
+}
+
+class _AllStudentCertificationDialog extends StatefulWidget {
+  const _AllStudentCertificationDialog({
+    required this.api,
+    required this.session,
+    required this.students,
+  });
+
+  final FocusMissionApi api;
+  final AuthSession session;
+  final List<StudentSummary> students;
+
+  @override
+  State<_AllStudentCertificationDialog> createState() =>
+      _AllStudentCertificationDialogState();
+}
+
+class _AllStudentCertificationDialogState
+    extends State<_AllStudentCertificationDialog> {
+  final Map<String, List<SubjectCertificationSummary>> _certifications = {};
+  final Set<String> _errors = {};
+  final Set<String> _downloading = {};
+  final Map<String, String> _downloadErrors = {};
+  final Set<String> _archiveDownloading = {};
+  final Map<String, String> _archiveErrors = {};
+  late final List<StudentSummary> _students;
+  String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _students = [...widget.students]
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    unawaited(_loadStudents());
+  }
+
+  Future<void> _loadStudents() async {
+    var next = 0;
+    Future<void> loadNext() async {
+      // WHY: Bound requests to four at a time so large assigned cohorts do not
+      // overwhelm the existing API; closing the view stops queued requests.
+      while (mounted && next < _students.length) {
+        final student = _students[next++];
+        await _loadStudent(student.id);
+      }
+    }
+
+    await Future.wait(List.generate(4, (_) => loadNext()));
+  }
+
+  Future<void> _loadStudent(String studentId) async {
+    setState(() => _errors.remove(studentId));
+    try {
+      // WHY: Only the teacher's assigned roster is requested. The existing API
+      // remains authoritative for pass/review states and certification totals.
+      final summaries = await widget.api.fetchTeacherStudentCertification(
+        token: widget.session.token,
+        studentId: studentId,
+      );
+      if (!mounted) return;
+      setState(() => _certifications[studentId] = summaries);
+    } catch (_) {
+      if (!mounted) return;
+      // WHY: A failed request must stay visibly unavailable, never look like
+      // unstarted work or hide the other learners' successfully loaded evidence.
+      setState(() => _errors.add(studentId));
+    }
+  }
+
+  Future<void> _downloadStudent(StudentSummary student) async {
+    if (_downloading.contains(student.id)) return;
+    setState(() {
+      _downloading.add(student.id);
+      _downloadErrors.remove(student.id);
+    });
+    try {
+      final bytes = await widget.api.exportStudentPowerpoint(
+        token: widget.session.token,
+        studentId: student.id,
+      );
+      if (!mounted) return;
+      final saved = await downloadBinaryFile(
+        fileName: '${student.name}-Consolidation.pptx'.replaceAll(
+          RegExp(r'[^a-zA-Z0-9.\-]+'),
+          '-',
+        ),
+        bytes: bytes,
+        mimeType:
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      );
+      if (!mounted) return;
+      if (!saved) {
+        setState(
+          () => _downloadErrors[student.id] =
+              'Open the web app to download this PowerPoint.',
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      // WHY: Preserve the row and other students' progress after an export
+      // failure; a second click retries only this learner's document.
+      setState(
+        () => _downloadErrors[student.id] = error is FocusMissionApiException
+            ? error.message
+            : 'PowerPoint could not be prepared. Please retry.',
+      );
+    } finally {
+      if (mounted) setState(() => _downloading.remove(student.id));
+    }
+  }
+
+  Future<void> _downloadArchive(StudentSummary student) async {
+    if (_archiveDownloading.contains(student.id)) return;
+    setState(() {
+      _archiveDownloading.add(student.id);
+      _archiveErrors.remove(student.id);
+    });
+    try {
+      final bytes = await widget.api.exportStudentWorkArchive(
+        token: widget.session.token,
+        studentId: student.id,
+      );
+      if (!mounted) return;
+      final saved = await downloadBinaryFile(
+        fileName: '${student.name}-Task-Focus-Work-Reports.zip'.replaceAll(
+          RegExp(r'[^a-zA-Z0-9.\-]+'),
+          '-',
+        ),
+        bytes: bytes,
+        mimeType: 'application/zip',
+      );
+      if (!mounted) return;
+      if (!saved) {
+        setState(
+          () => _archiveErrors[student.id] =
+              'Open the web app to download this PDF ZIP.',
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      // WHY: An archive failure must leave the other learners and the separate
+      // PowerPoint download available. Retry only the requested student's ZIP.
+      setState(
+        () => _archiveErrors[student.id] = error is FocusMissionApiException
+            ? error.message
+            : 'The PDF ZIP could not be prepared. Please retry.',
+      );
+    } finally {
+      if (mounted) setState(() => _archiveDownloading.remove(student.id));
+    }
+  }
+
+  List<String> _orderedTaskCodes(List<String> taskCodes) {
+    final pattern = RegExp(r'^([PMD])(\d+)$');
+    // WHY: This changes display order only. Use every configured criterion,
+    // including later codes, without changing qualification progression.
+    return [...taskCodes]..sort((a, b) {
+      final first = pattern.firstMatch(a);
+      final second = pattern.firstMatch(b);
+      if (first != null && second != null) {
+        final group = 'PMD'
+            .indexOf(first[1]!)
+            .compareTo('PMD'.indexOf(second[1]!));
+        if (group != 0) return group;
+        return int.parse(first[2]!).compareTo(int.parse(second[2]!));
+      }
+      if (first != null) return -1;
+      if (second != null) return 1;
+      return a.compareTo(b);
+    });
+  }
+
+  Widget _buildCriterionProgress(
+    StudentSummary student,
+    SubjectCertificationSummary summary,
+  ) {
+    final codes = _orderedTaskCodes(summary.requiredTaskCodes);
+    // WHY: Every configured criterion has its own equal-width step. Only
+    // server-confirmed passes fill it; pending work and out-of-order gaps stay
+    // unfilled instead of implying that an earlier criterion has been passed.
+    final passedCodes = summary.passedTaskCodes.toSet();
+    return Semantics(
+      label:
+          '${summary.subjectName} certification progress for ${student.name}',
+      value:
+          '${codes.where(passedCodes.contains).length} of ${codes.length} criteria completed',
+      child: ClipRRect(
+        key: ValueKey(
+          'certification_progress_${student.id}_${summary.subjectId}',
+        ),
+        borderRadius: BorderRadius.circular(10),
+        child: Row(
+          children: [
+            for (var index = 0; index < codes.length; index++) ...[
+              if (index > 0) const SizedBox(width: 2),
+              Expanded(
+                child: Tooltip(
+                  message:
+                      '${codes[index]} · ${passedCodes.contains(codes[index]) ? 'Passed' : 'Not yet completed'}',
+                  child: LinearProgressIndicator(
+                    key: ValueKey(
+                      'certification_step_${student.id}_${summary.subjectId}_${codes[index]}',
+                    ),
+                    value: passedCodes.contains(codes[index]) ? 1 : 0,
+                    minHeight: 18,
+                    color: const Color(0xFF157347),
+                    backgroundColor: const Color(0xFFD5E6FF),
+                    semanticsLabel: codes[index],
+                    semanticsValue: passedCodes.contains(codes[index])
+                        ? 'Passed'
+                        : 'Not yet completed',
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStudent(StudentSummary student) {
+    final summaries = _certifications[student.id];
+    final mutedStyle = Theme.of(
+      context,
+    ).textTheme.bodySmall?.copyWith(color: AppPalette.textMuted);
+    final profile = Row(
+      children: [
+        AvatarBadge(
+          key: ValueKey('certification_avatar_${student.id}'),
+          imageUrl: student.avatar,
+          colors: const [AppPalette.sky, AppPalette.aqua],
+          size: 52,
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                student.name,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              if (student.yearGroup.isNotEmpty)
+                Text(student.yearGroup, style: mutedStyle),
+            ],
+          ),
+        ),
+      ],
+    );
+    final download = OutlinedButton.icon(
+      key: ValueKey('certification_download_${student.id}'),
+      onPressed: _downloading.contains(student.id)
+          ? null
+          : () => _downloadStudent(student),
+      style: _missionOutlinedActionStyle(),
+      icon: _downloading.contains(student.id)
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.download_rounded, size: 18),
+      label: Text(
+        _downloading.contains(student.id) ? 'Preparing…' : 'Download',
+      ),
+    );
+    final archiveDownload = OutlinedButton.icon(
+      key: ValueKey('certification_pdf_zip_${student.id}'),
+      onPressed: _archiveDownloading.contains(student.id)
+          ? null
+          : () => _downloadArchive(student),
+      style: _missionOutlinedActionStyle(),
+      icon: _archiveDownloading.contains(student.id)
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.folder_zip_outlined, size: 18),
+      label: Text(
+        _archiveDownloading.contains(student.id) ? 'Preparing ZIP…' : 'PDF ZIP',
+      ),
+    );
+    final actions = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        Tooltip(message: 'Download consolidation PowerPoint', child: download),
+        Tooltip(
+          message: 'Download Task Focus reports and evidence as PDF ZIP',
+          child: archiveDownload,
+        ),
+      ],
+    );
+    return Container(
+      key: ValueKey('certification_student_${student.id}'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: _teacherSectionSurface,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          LayoutBuilder(
+            // WHY: Keep names readable and the download reachable on phones.
+            builder: (context, constraints) => constraints.maxWidth < 650
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [profile, const SizedBox(height: 8), actions],
+                  )
+                : Row(
+                    children: [
+                      Expanded(child: profile),
+                      const SizedBox(width: 8),
+                      actions,
+                    ],
+                  ),
+          ),
+          if (_downloadErrors[student.id] != null) ...[
+            const SizedBox(height: 8),
+            Text(_downloadErrors[student.id]!, style: mutedStyle),
+          ],
+          if (_archiveErrors[student.id] != null) ...[
+            const SizedBox(height: 8),
+            Text(_archiveErrors[student.id]!, style: mutedStyle),
+          ],
+          const SizedBox(height: 8),
+          if (_errors.contains(student.id)) ...[
+            const Text('Certification progress could not be loaded.'),
+            TextButton.icon(
+              onPressed: () => _loadStudent(student.id),
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Retry'),
+            ),
+          ] else if (summaries == null)
+            const Text('Loading certification progress…')
+          else if (summaries.isEmpty)
+            const Text('No certification objectives set yet.')
+          else
+            for (final summary in summaries) ...[
+              const SizedBox(height: 8),
+              Text(
+                summary.subjectName,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              if (summary.certificationLabel.isNotEmpty)
+                Text(summary.certificationLabel, style: mutedStyle),
+              Text(
+                '${summary.passedTaskCodes.length}/${summary.requiredTaskCodes.length} passed · ${summary.completionPercentage}% complete',
+                style: mutedStyle,
+              ),
+              if (summary.requiredTaskCodes.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                _buildCriterionProgress(student, summary),
+              ],
+              const SizedBox(height: 10),
+              if (summary.requiredTaskCodes.isEmpty)
+                const Text('No certification objectives set yet.')
+              else
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final code in _orderedTaskCodes(
+                      summary.requiredTaskCodes,
+                    ))
+                      Builder(
+                        builder: (context) {
+                          final evidence = summary.evidenceRows
+                              .where((row) => row.taskCode == code)
+                              .firstOrNull;
+                          final details = <String>[
+                            if (evidence?.reason.isNotEmpty == true)
+                              evidence!.reason,
+                            if (evidence?.completedAt != null)
+                              'Completed: ${_formatTeacherMissionDate(evidence!.completedAt)}',
+                          ];
+                          return Tooltip(
+                            message: details.join('\n'),
+                            child: _TeacherCertificationChip(
+                              taskCode: code,
+                              status: evidence?.status ?? 'not_started',
+                              scorePercent: evidence?.bestScorePercent ?? 0,
+                            ),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+            ],
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final students = _students
+        .where((student) {
+          return '${student.name} ${student.yearGroup}'.toLowerCase().contains(
+            _query,
+          );
+        })
+        .toList(growable: false);
+    final loaded = _certifications.length + _errors.length;
+    return Dialog(
+      insetPadding: const EdgeInsets.all(12),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1100),
+        child: SizedBox(
+          width: double.maxFinite,
+          height: MediaQuery.sizeOf(context).height * 0.85,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'All students · Certificate progress',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Close certificate progress',
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Green: passed · Yellow: awaiting review · Red: not yet passed · Blue: not started',
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  decoration: const InputDecoration(
+                    labelText: 'Search students or year group',
+                    prefixIcon: Icon(Icons.search_rounded),
+                  ),
+                  onChanged: (value) =>
+                      setState(() => _query = value.trim().toLowerCase()),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '${students.length} of ${_students.length} assigned students',
+                ),
+                if (loaded < _students.length) ...[
+                  const SizedBox(height: 8),
+                  LinearProgressIndicator(value: loaded / _students.length),
+                ],
+                const SizedBox(height: 12),
+                Expanded(
+                  child: students.isEmpty
+                      ? Center(
+                          child: Text(
+                            _students.isEmpty
+                                ? _noTeacherStudentsMessage
+                                : 'No students match your search.',
+                          ),
+                        )
+                      : ListView.separated(
+                          itemCount: students.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 12),
+                          itemBuilder: (_, index) =>
+                              _buildStudent(students[index]),
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

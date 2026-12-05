@@ -29,6 +29,7 @@ import '../../../core/utils/focus_mission_api.dart';
 import '../../../shared/models/focus_mission_models.dart';
 import '../../../shared/widgets/gradient_button.dart';
 import '../../../shared/widgets/question_evidence_panel.dart';
+import '../../../shared/widgets/question_reference_panel.dart';
 import '../../../shared/widgets/safe_link_text.dart';
 import '../models/result_report_presentation.dart';
 
@@ -1011,6 +1012,15 @@ class _ResultReportScreenState extends State<ResultReportScreen> {
                     ),
                   ),
                   const SizedBox(height: 10),
+                  QuestionReferencePanel(
+                    api: widget.api,
+                    token: widget.session.token,
+                    missionId: resultPackage.missionId,
+                    questionIndex: index,
+                    actorId: widget.session.user.id,
+                    asTeacher: true,
+                    allowEdit: !widget.readOnly,
+                  ),
                   QuestionEvidencePanel(
                     api: widget.api,
                     token: widget.session.token,
@@ -1710,6 +1720,39 @@ class _ResultReportScreenState extends State<ResultReportScreen> {
                           ],
                         ),
                       ),
+                      if (resultPackage.missionType == 'ESSAY_BUILDER')
+                        QuestionReferencePanel(
+                          api: widget.api,
+                          token: widget.session.token,
+                          missionId: resultPackage.missionId,
+                          questionIndex: 0,
+                          actorId: widget.session.user.id,
+                          asTeacher: true,
+                          allowEdit: !widget.readOnly,
+                        ),
+                      if (widget.readOnly &&
+                          resultPackage.missionType == 'THEORY')
+                        ...List.generate(
+                          (resultPackage.evidence['questions']
+                                      as List<dynamic>? ??
+                                  const [])
+                              .length,
+                          (index) => Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Theory ${index + 1} references'),
+                              QuestionReferencePanel(
+                                api: widget.api,
+                                token: widget.session.token,
+                                missionId: resultPackage.missionId,
+                                questionIndex: index,
+                                actorId: widget.session.user.id,
+                                asTeacher: true,
+                                allowEdit: false,
+                              ),
+                            ],
+                          ),
+                        ),
                       if (!widget.readOnly &&
                           resultPackage.missionType == 'THEORY') ...[
                         const SizedBox(height: AppSpacing.item),

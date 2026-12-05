@@ -4,6 +4,8 @@
  * WHY:
  * Teachers need the selected learner and timetable quickly, while delayed
  * secondary responses must never overwrite a newly selected learner.
+ * The all-student certification view must preserve status colours and handle
+ * independent loading failures without changing the selected learner.
  * HOW:
  * Use delayed HTTP fixtures to prove dependency waves, then pump the real
  * teacher screen with controllable supplemental responses.
@@ -22,6 +24,7 @@ import 'package:focus_mission_app/features/teacher/presentation/standalone_paper
 import 'package:focus_mission_app/features/teacher/models/standalone_paper_models.dart';
 import 'package:focus_mission_app/shared/models/focus_mission_models.dart';
 import 'package:focus_mission_app/shared/widgets/notification_panel.dart';
+import 'package:focus_mission_app/shared/widgets/avatar_badge.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -39,6 +42,7 @@ const _students = <StudentSummary>[
   StudentSummary(
     id: 'student-a',
     name: 'Student Alpha',
+    avatar: 'https://example.invalid/student-alpha.png',
     xp: 10,
     streak: 1,
     yearGroup: 'Year 10',
@@ -206,6 +210,7 @@ Map<String, dynamic> _responseForPath(String path) {
             (student) => <String, dynamic>{
               'id': student.id,
               'name': student.name,
+              'avatar': student.avatar,
               'xp': student.xp,
               'streak': student.streak,
               'yearGroup': student.yearGroup,
@@ -328,6 +333,72 @@ class _ControlledTeacherWorkspaceApi extends FocusMissionApi {
   }
 }
 
+class _CertificationOverviewApi extends _ControlledTeacherWorkspaceApi {
+  final Map<String, Completer<List<SubjectCertificationSummary>>> requests = {};
+  final List<String> requestedStudents = [];
+  final Map<String, Completer<List<int>>> exports = {};
+  final List<String> exportedStudents = [];
+  final Map<String, Completer<List<int>>> archives = {};
+  final List<String> archivedStudents = [];
+
+  @override
+  Future<List<int>> exportStudentWorkArchive({
+    required String token,
+    required String studentId,
+  }) {
+    expect(token, _session.token);
+    archivedStudents.add(studentId);
+    return archives.putIfAbsent(studentId, Completer<List<int>>.new).future;
+  }
+
+  @override
+  Future<List<int>> exportStudentPowerpoint({
+    required String token,
+    required String studentId,
+  }) {
+    expect(token, _session.token);
+    exportedStudents.add(studentId);
+    return exports.putIfAbsent(studentId, Completer<List<int>>.new).future;
+  }
+
+  @override
+  Future<List<SubjectCertificationSummary>> fetchTeacherStudentCertification({
+    required String token,
+    required String studentId,
+  }) {
+    expect(token, _session.token);
+    requestedStudents.add(studentId);
+    return requests
+        .putIfAbsent(
+          studentId,
+          Completer<List<SubjectCertificationSummary>>.new,
+        )
+        .future;
+  }
+}
+
+SubjectCertificationSummary _overviewCertification() {
+  return SubjectCertificationSummary.fromJson({
+    'subjectId': 'business',
+    'subjectName': 'Business',
+    'certificationLabel': 'Course Certification',
+    'requiredTaskCodes': ['D1', 'M4', 'P10', 'P3', 'P2', 'P1'],
+    'passedTaskCodes': ['P1'],
+    'completionPercentage': 17,
+    'evidenceRows': [
+      {
+        'taskCode': 'P1',
+        'status': 'passed',
+        'bestScorePercent': 86,
+        'completedAt': '2026-12-01T10:00:00Z',
+        'reason': 'Theory and Assessment A passed.',
+      },
+      {'taskCode': 'P2', 'status': 'pending_review'},
+      {'taskCode': 'P3', 'status': 'not_passed'},
+    ],
+  });
+}
+
 Future<void> _pumpTeacherScreen(
   WidgetTester tester,
   FocusMissionApi api,
@@ -345,6 +416,527 @@ Future<void> _pumpTeacherScreen(
 }
 
 void main() {
+  test(
+    'PDF ZIP API keeps binary bytes and reports invalid/error responses',
+    () async {
+      var response = http.Response.bytes(
+        [0x50, 0x4b, 3, 4, 0, 255],
+        200,
+        headers: {'content-type': 'application/zip'},
+      );
+      final api = FocusMissionApi(
+        client: MockClient((request) async {
+          expect(
+            request.url.path,
+            '/api/teacher/students/student-a/task-focus-work.zip',
+          );
+          expect(request.headers['Authorization'], 'Bearer ${_session.token}');
+          return response;
+        }),
+      );
+      Future<List<int>> download() => api.exportStudentWorkArchive(
+        token: _session.token,
+        studentId: 'student-a',
+      );
+      expect(await download(), [0x50, 0x4b, 3, 4, 0, 255]);
+      response = http.Response('{"message":"No current work"}', 404);
+      await expectLater(
+        download(),
+        throwsA(
+          isA<FocusMissionApiException>().having(
+            (e) => e.message,
+            'message',
+            'No current work',
+          ),
+        ),
+      );
+      response = http.Response(
+        '<html>Proxy</html>',
+        200,
+        headers: {'content-type': 'text/html'},
+      );
+      await expectLater(download(), throwsA(isA<FocusMissionApiException>()));
+    },
+  );
+
+  testWidgets(
+    'PDF ZIP button has its own loading, retry and late-response handling',
+    (tester) async {
+      final api = _CertificationOverviewApi();
+      await _pumpTeacherScreen(tester, api);
+      api.supplementalByStudent['student-a']!.complete(
+        _supplementalFor('student-a', 'Ready'),
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const Key('view_all_students_certification')),
+      );
+      await tester.pump();
+      api.requests['student-a']!.complete([_overviewCertification()]);
+      api.requests['student-b']!.complete([]);
+      await tester.pumpAndSettle();
+      final alpha = find.byKey(
+        const ValueKey('certification_pdf_zip_student-a'),
+      );
+      final beta = find.byKey(
+        const ValueKey('certification_pdf_zip_student-b'),
+      );
+      await tester.tap(alpha);
+      await tester.pump();
+      expect(api.archivedStudents, ['student-a']);
+      expect(tester.widget<OutlinedButton>(alpha).onPressed, isNull);
+      expect(tester.widget<OutlinedButton>(beta).onPressed, isNotNull);
+      expect(
+        tester
+            .widget<OutlinedButton>(
+              find.byKey(const ValueKey('certification_download_student-a')),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      expect(find.text('Preparing ZIP…'), findsOneWidget);
+      api.archives['student-a']!.completeError(
+        const FocusMissionApiException('ZIP could not be prepared'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('ZIP could not be prepared'), findsOneWidget);
+      api.archives.remove('student-a');
+      await tester.tap(alpha);
+      await tester.pump();
+      expect(api.archivedStudents, ['student-a', 'student-a']);
+      expect(find.text('ZIP could not be prepared'), findsNothing);
+      await tester.tap(find.byTooltip('Close certificate progress'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      api.archives['student-a']!.complete([0x50, 0x4b, 3, 4]);
+      await tester.pump();
+      expect(find.byType(Dialog), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'PowerPoint API preserves bytes and rejects error or non-PowerPoint responses',
+    () async {
+      const mime =
+          'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+      var response = http.Response.bytes(
+        [0x50, 0x4b, 3, 4, 0, 255],
+        200,
+        headers: {'content-type': mime},
+      );
+      final api = FocusMissionApi(
+        client: MockClient((request) async {
+          expect(
+            request.url.path,
+            '/api/teacher/students/student-a/consolidation.pptx',
+          );
+          expect(request.headers['Authorization'], 'Bearer ${_session.token}');
+          return response;
+        }),
+      );
+      Future<List<int>> download() => api.exportStudentPowerpoint(
+        token: _session.token,
+        studentId: 'student-a',
+      );
+      expect(await download(), [0x50, 0x4b, 3, 4, 0, 255]);
+      response = http.Response('{"message":"Access denied"}', 403);
+      await expectLater(
+        download(),
+        throwsA(
+          isA<FocusMissionApiException>().having(
+            (e) => e.message,
+            'message',
+            'Access denied',
+          ),
+        ),
+      );
+      response = http.Response(
+        '<html>Proxy error</html>',
+        200,
+        headers: {'content-type': 'text/html'},
+      );
+      await expectLater(download(), throwsA(isA<FocusMissionApiException>()));
+      response = http.Response.bytes(
+        [1, 2],
+        200,
+        headers: {'content-type': mime},
+      );
+      await expectLater(download(), throwsA(isA<FocusMissionApiException>()));
+    },
+  );
+
+  testWidgets(
+    'student Download handles independent busy, retry and closed dialog states',
+    (tester) async {
+      final api = _CertificationOverviewApi();
+      await _pumpTeacherScreen(tester, api);
+      api.supplementalByStudent['student-a']!.complete(
+        _supplementalFor('student-a', 'Ready'),
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const Key('view_all_students_certification')),
+      );
+      await tester.pump();
+      api.requests['student-a']!.complete([_overviewCertification()]);
+      api.requests['student-b']!.complete([]);
+      await tester.pumpAndSettle();
+      final alpha = find.byKey(
+        const ValueKey('certification_download_student-a'),
+      );
+      final beta = find.byKey(
+        const ValueKey('certification_download_student-b'),
+      );
+      await tester.tap(alpha);
+      await tester.pump();
+      expect(api.exportedStudents, ['student-a']);
+      expect(tester.widget<OutlinedButton>(alpha).onPressed, isNull);
+      expect(tester.widget<OutlinedButton>(beta).onPressed, isNotNull);
+      expect(find.text('Preparing…'), findsOneWidget);
+      api.exports['student-a']!.completeError(
+        const FocusMissionApiException('Synthetic export outage'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Synthetic export outage'), findsOneWidget);
+      expect(tester.widget<OutlinedButton>(alpha).onPressed, isNotNull);
+      api.exports.remove('student-a');
+      await tester.tap(alpha);
+      await tester.pump();
+      expect(api.exportedStudents, ['student-a', 'student-a']);
+      expect(find.text('Synthetic export outage'), findsNothing);
+      await tester.tap(find.byTooltip('Close certificate progress'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      api.exports['student-a']!.complete([0x50, 0x4b, 3, 4]);
+      await tester.pump();
+      expect(find.byType(Dialog), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'student roster preserves saved avatar and supports older responses',
+    () {
+      final student = StudentSummary.fromJson({
+        'id': 'avatar-student',
+        'name': 'Sample Student',
+        'avatar': 'https://example.invalid/saved-profile.png',
+      });
+      expect(student.avatar, 'https://example.invalid/saved-profile.png');
+      expect(StudentSummary.fromJson({'id': 'legacy-student'}).avatar, isNull);
+    },
+  );
+
+  const orderedCodes = [
+    'P1',
+    'P2',
+    'P3',
+    'P4',
+    'P5',
+    'P6',
+    'P7',
+    'P10',
+    'M1',
+    'M2',
+    'M3',
+    'M4',
+    'D1',
+    'D2',
+  ];
+  for (var completed = 0; completed <= orderedCodes.length; completed++) {
+    testWidgets('certification bar fills $completed of 14 ordered steps', (
+      tester,
+    ) async {
+      final api = _CertificationOverviewApi();
+      await _pumpTeacherScreen(tester, api);
+      api.supplementalByStudent['student-a']!.complete(
+        _supplementalFor('student-a', 'Ready for review'),
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const Key('view_all_students_certification')),
+      );
+      await tester.pump();
+      api.requests['student-a']!.complete([
+        SubjectCertificationSummary.fromJson({
+          'subjectId': 'business',
+          'subjectName': 'Business',
+          'requiredTaskCodes': orderedCodes.reversed.toList(),
+          'passedTaskCodes': orderedCodes.take(completed).toList(),
+          'completionPercentage': (completed / orderedCodes.length * 100)
+              .round(),
+        }),
+      ]);
+      api.requests['student-b']!.complete([]);
+      await tester.pumpAndSettle();
+      final progress = find.byKey(
+        const ValueKey('certification_progress_student-a_business'),
+      );
+      final steps = tester
+          .widgetList<LinearProgressIndicator>(
+            find.descendant(
+              of: progress,
+              matching: find.byType(LinearProgressIndicator),
+            ),
+          )
+          .toList();
+      expect(steps.map((step) => step.semanticsLabel), orderedCodes);
+      expect(steps.where((step) => step.value == 1), hasLength(completed));
+      for (var index = 0; index < orderedCodes.length; index++) {
+        expect(steps[index].value, index < completed ? 1 : 0);
+        expect(steps[index].color, const Color(0xFF157347));
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('out-of-order passes fill their own steps without filling gaps', (
+    tester,
+  ) async {
+    final api = _CertificationOverviewApi();
+    await _pumpTeacherScreen(tester, api);
+    api.supplementalByStudent['student-a']!.complete(
+      _supplementalFor('student-a', 'Ready for review'),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('view_all_students_certification')));
+    await tester.pump();
+    api.requests['student-a']!.complete([
+      SubjectCertificationSummary.fromJson({
+        'subjectId': 'business',
+        'subjectName': 'Business',
+        'requiredTaskCodes': ['D1', 'M1', 'P2', 'P1'],
+        'passedTaskCodes': ['D1', 'P1'],
+        'completionPercentage': 50,
+      }),
+    ]);
+    api.requests['student-b']!.complete([]);
+    await tester.pumpAndSettle();
+    final steps = tester.widgetList<LinearProgressIndicator>(
+      find.descendant(
+        of: find.byKey(
+          const ValueKey('certification_progress_student-a_business'),
+        ),
+        matching: find.byType(LinearProgressIndicator),
+      ),
+    );
+    expect(steps.map((step) => step.semanticsLabel), ['P1', 'P2', 'M1', 'D1']);
+    expect(steps.map((step) => step.value), [1, 0, 0, 1]);
+  });
+
+  testWidgets(
+    'all students shows ordered server evidence and existing colours',
+    (tester) async {
+      final api = _CertificationOverviewApi();
+      await _pumpTeacherScreen(tester, api);
+      api.supplementalByStudent['student-a']!.complete(
+        _supplementalFor('student-a', 'Ready for review'),
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const Key('view_all_students_certification')),
+      );
+      await tester.pump();
+      expect(api.requestedStudents, ['student-a', 'student-b']);
+      final dialog = find.byType(Dialog);
+      expect(
+        find.descendant(
+          of: dialog,
+          matching: find.text('Loading certification progress…'),
+        ),
+        findsNWidgets(2),
+      );
+      api.requests['student-a']!.complete([_overviewCertification()]);
+      api.requests['student-b']!.complete([]);
+      await tester.pumpAndSettle();
+      final alpha = find.byKey(
+        const ValueKey('certification_student_student-a'),
+      );
+      expect(
+        find.descendant(
+          of: alpha,
+          matching: find.text('1/6 passed · 17% complete'),
+        ),
+        findsOneWidget,
+      );
+      final avatar = tester.widget<AvatarBadge>(
+        find.byKey(const ValueKey('certification_avatar_student-a')),
+      );
+      expect(avatar.imageUrl, _students.first.avatar);
+      expect(
+        tester
+            .widget<AvatarBadge>(
+              find.byKey(const ValueKey('certification_avatar_student-b')),
+            )
+            .imageUrl,
+        isNull,
+      );
+      final progress = find.byKey(
+        const ValueKey('certification_progress_student-a_business'),
+      );
+      expect(
+        tester.getSize(progress).width,
+        closeTo(tester.getSize(alpha).width - 32, 0.01),
+      );
+      final steps = tester
+          .widgetList<LinearProgressIndicator>(
+            find.descendant(
+              of: progress,
+              matching: find.byType(LinearProgressIndicator),
+            ),
+          )
+          .toList();
+      expect(steps.map((step) => step.semanticsLabel), [
+        'P1',
+        'P2',
+        'P3',
+        'P10',
+        'M4',
+        'D1',
+      ]);
+      expect(steps.map((step) => step.value), [1, 0, 0, 0, 0, 0]);
+      final labels = ['P1 · 86%', 'P2 · Pending', 'P3', 'P10', 'M4', 'D1'];
+      final chips = find.descendant(of: alpha, matching: find.byType(Wrap));
+      final wrap = tester.widget<Wrap>(chips.last);
+      final chipLabels = wrap.children.map((child) {
+        final texts = find.descendant(
+          of: find.byWidget(child),
+          matching: find.byType(Text),
+        );
+        return tester.widget<Text>(texts).data;
+      }).toList();
+      expect(chipLabels, labels);
+      for (final entry in {
+        'P1 · 86%': const Color(0xFFE8FFF0),
+        'P2 · Pending': const Color(0xFFFFF7E5),
+        'P3': const Color(0xFFFFF0F0),
+        'P10': const Color(0xFFF5F8FF),
+      }.entries) {
+        final label = find.descendant(
+          of: alpha,
+          matching: find.text(entry.key),
+        );
+        final container = tester.widget<Container>(
+          find.ancestor(of: label, matching: find.byType(Container)).first,
+        );
+        expect((container.decoration as BoxDecoration).color, entry.value);
+      }
+      final passedTooltip = find.descendant(
+        of: alpha,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Tooltip && widget.message!.contains('Completed:'),
+        ),
+      );
+      expect(
+        tester.widget<Tooltip>(passedTooltip).message,
+        'Theory and Assessment A passed.\nCompleted: 2026-12-01',
+      );
+      expect(find.text('No certification objectives set yet.'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'year 11');
+      await tester.pump();
+      expect(find.text('1 of 2 assigned students'), findsOneWidget);
+      expect(alpha, findsNothing);
+      await tester.enterText(find.byType(TextField), 'nobody');
+      await tester.pump();
+      expect(find.text('No students match your search.'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '');
+      final overview = tester.widget<StatefulWidget>(
+        find
+            .ancestor(
+              of: dialog,
+              matching: find.byWidgetPredicate(
+                (widget) => widget is StatefulWidget,
+              ),
+            )
+            .first,
+      );
+      await tester.tap(find.byTooltip('Close certificate progress'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+      // WHY: Viewing the whole roster must preserve the selected learner.
+      expect(find.text('Student Alpha'), findsWidgets);
+      expect(api.supplementalByStudent.keys, ['student-a']);
+      // WHY: Isolate this view's phone layout from the workspace's unrelated
+      // timetable, as the existing compact-panel tests do below.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(body: overview),
+        ),
+      );
+      for (final width in [320.0, 390.0, 768.0, 1440.0]) {
+        await tester.binding.setSurfaceSize(Size(width, 900));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: '$width px overview');
+        expect(find.text('P1 · 86%'), findsOneWidget);
+      }
+    },
+  );
+
+  testWidgets(
+    'all students keeps partial errors distinct and retries one row',
+    (tester) async {
+      final api = _CertificationOverviewApi();
+      await _pumpTeacherScreen(tester, api);
+      api.supplementalByStudent['student-a']!.complete(
+        _supplementalFor('student-a', 'Ready for review'),
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const Key('view_all_students_certification')),
+      );
+      await tester.pump();
+      api.requests['student-a']!.complete([_overviewCertification()]);
+      api.requests['student-b']!.completeError(Exception('Synthetic outage'));
+      await tester.pumpAndSettle();
+      expect(find.text('P1 · 86%'), findsOneWidget);
+      expect(
+        find.text('Certification progress could not be loaded.'),
+        findsOneWidget,
+      );
+      expect(find.text('No certification objectives set yet.'), findsNothing);
+      api.requests.remove('student-b');
+      await tester.ensureVisible(find.text('Retry'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Retry'));
+      await tester.pump();
+      expect(api.requestedStudents, ['student-a', 'student-b', 'student-b']);
+      api.requests['student-b']!.complete([]);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Certification progress could not be loaded.'),
+        findsNothing,
+      );
+      expect(find.text('No certification objectives set yet.'), findsOneWidget);
+      expect(find.text('P1 · 86%'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'closing all students while loading safely ignores late results',
+    (tester) async {
+      final api = _CertificationOverviewApi();
+      await _pumpTeacherScreen(tester, api);
+      api.supplementalByStudent['student-a']!.complete(
+        _supplementalFor('student-a', 'Ready for review'),
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const Key('view_all_students_certification')),
+      );
+      await tester.pump();
+      await tester.tap(find.byTooltip('Close certificate progress'));
+      await tester.pump(const Duration(milliseconds: 300));
+      api.requests['student-a']!.complete([_overviewCertification()]);
+      api.requests['student-b']!.completeError(Exception('Synthetic outage'));
+      await tester.pump();
+      expect(find.byType(Dialog), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('Tests & Exams opens the selected learner library', (
     tester,
   ) async {

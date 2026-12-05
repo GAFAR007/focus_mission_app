@@ -936,6 +936,7 @@ class StudentSummary {
     required this.id,
     this.schoolId = '',
     required this.name,
+    this.avatar,
     required this.xp,
     required this.streak,
     this.yearGroup = '',
@@ -947,6 +948,8 @@ class StudentSummary {
   // Server-resolved metadata; school authorization remains on the backend.
   final String schoolId;
   final String name;
+  // WHY: Preserve the saved profile image already included in roster responses.
+  final String? avatar;
   final int xp;
   final int streak;
   final String yearGroup;
@@ -958,6 +961,7 @@ class StudentSummary {
       id: (json['_id'] ?? json['id'] ?? '').toString(),
       schoolId: (json['schoolId'] ?? '').toString(),
       name: (json['name'] ?? '').toString(),
+      avatar: json['avatar']?.toString(),
       xp: _asInt(json['xp']),
       streak: _asInt(json['streak']),
       yearGroup: (json['yearGroup'] ?? '').toString(),
@@ -4043,6 +4047,7 @@ class CriterionReportHistoryNote {
 class CriterionReportEssayEvidence {
   const CriterionReportEssayEvidence({
     required this.status,
+    this.missionId = '',
     required this.resultPackageId,
     required this.question,
     required this.finalEssayText,
@@ -4055,6 +4060,7 @@ class CriterionReportEssayEvidence {
   });
 
   final String status;
+  final String missionId;
   final String resultPackageId;
   final String question;
   final String finalEssayText;
@@ -4068,6 +4074,7 @@ class CriterionReportEssayEvidence {
   factory CriterionReportEssayEvidence.fromJson(Map<String, dynamic> json) {
     return CriterionReportEssayEvidence(
       status: (json['status'] ?? 'pending').toString(),
+      missionId: (json['missionId'] ?? '').toString(),
       resultPackageId: (json['resultPackageId'] ?? '').toString(),
       question: (json['question'] ?? '').toString(),
       finalEssayText: (json['finalEssayText'] ?? '').toString(),
@@ -4123,6 +4130,7 @@ class CriterionReportTheoryQuestion {
 class CriterionReportTheoryEvidence {
   const CriterionReportTheoryEvidence({
     required this.status,
+    this.missionId = '',
     required this.resultPackageId,
     required this.percent,
     required this.passed,
@@ -4131,6 +4139,7 @@ class CriterionReportTheoryEvidence {
   });
 
   final String status;
+  final String missionId;
   final String resultPackageId;
   final double? percent;
   final bool passed;
@@ -4140,6 +4149,7 @@ class CriterionReportTheoryEvidence {
   factory CriterionReportTheoryEvidence.fromJson(Map<String, dynamic> json) {
     return CriterionReportTheoryEvidence(
       status: (json['status'] ?? 'pending').toString(),
+      missionId: (json['missionId'] ?? '').toString(),
       resultPackageId: (json['resultPackageId'] ?? '').toString(),
       percent: json['percent'] == null ? null : _asDouble(json['percent']),
       passed: json['passed'] == true,
@@ -4428,4 +4438,44 @@ DateTime? _asNullableDateTime(Object? value) {
     return null;
   }
   return DateTime.tryParse(raw);
+}
+
+/// Named sources remain separate from answer text and scoring.
+class QuestionReferenceData {
+  const QuestionReferenceData({
+    required this.id,
+    required this.name,
+    required this.url,
+    required this.addedBy,
+    required this.addedByRole,
+  });
+  final String id, name, url, addedBy, addedByRole;
+  factory QuestionReferenceData.fromJson(Map<String, dynamic> json) =>
+      QuestionReferenceData(
+        id: (json['id'] ?? '').toString(),
+        name: (json['name'] ?? '').toString(),
+        url: (json['url'] ?? '').toString(),
+        addedBy: (json['addedBy'] ?? '').toString(),
+        addedByRole: (json['addedByRole'] ?? '').toString(),
+      );
+}
+
+class QuestionReferencesData {
+  const QuestionReferencesData({
+    required this.references,
+    required this.editable,
+  });
+  final List<QuestionReferenceData> references;
+  final bool editable;
+  factory QuestionReferencesData.fromJson(Map<String, dynamic> json) =>
+      QuestionReferencesData(
+        editable: json['editable'] == true,
+        references: (json['references'] as List<dynamic>? ?? const [])
+            .map(
+              (item) => QuestionReferenceData.fromJson(
+                (item as Map).cast<String, dynamic>(),
+              ),
+            )
+            .toList(),
+      );
 }

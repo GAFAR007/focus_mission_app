@@ -70,6 +70,7 @@ Map<String, dynamic> reportJson({String essayComment = 'Original feedback'}) {
     'essay': {
       'status': 'scored',
       'resultPackageId': 'essay-result',
+      'missionId': 'essay-mission',
       'question': 'Explain how online businesses reach customers.',
       'finalEssayText': 'Exact student essay wording.',
       'scoreCorrect': 19,
@@ -87,6 +88,7 @@ Map<String, dynamic> reportJson({String essayComment = 'Original feedback'}) {
     'theory': {
       'status': 'scored',
       'resultPackageId': 'theory-result',
+      'missionId': 'theory-mission',
       'percent': 71,
       'passed': true,
       'history': {
@@ -193,8 +195,16 @@ void main() {
   ) async {
     Map<String, dynamic>? savedBody;
     final requestedCopies = <String>[];
+    final requestedReferencePaths = <String>[];
     final api = FocusMissionApi(
       client: MockClient((request) async {
+        if (request.url.path.endsWith('/references')) {
+          requestedReferencePaths.add(request.url.path);
+          return http.Response(
+            jsonEncode({'references': [], 'editable': true}),
+            200,
+          );
+        }
         if (request.url.path.endsWith('/report-navigation')) {
           return http.Response(jsonEncode(navigationJson()), 200);
         }
@@ -246,6 +256,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(
+      requestedReferencePaths,
+      contains('/api/teacher/missions/essay-mission/questions/0/references'),
+    );
+    expect(
+      requestedReferencePaths,
+      contains('/api/teacher/missions/theory-mission/questions/0/references'),
+    );
     expect(
       find.widgetWithText(SelectableText, 'Exact student essay wording.'),
       findsOneWidget,
@@ -334,6 +352,12 @@ void main() {
     var reportReads = 0;
     final api = FocusMissionApi(
       client: MockClient((request) async {
+        if (request.url.path.endsWith('/references')) {
+          return http.Response(
+            jsonEncode({'references': [], 'editable': true}),
+            200,
+          );
+        }
         if (request.url.path.endsWith('/report-navigation')) {
           return http.Response(jsonEncode(navigationJson()), 200);
         }

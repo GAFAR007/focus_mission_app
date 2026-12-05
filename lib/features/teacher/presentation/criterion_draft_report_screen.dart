@@ -24,6 +24,7 @@ import '../../../core/utils/focus_mission_api.dart';
 import '../../../shared/models/focus_mission_models.dart';
 import '../../../shared/widgets/gradient_button.dart';
 import '../../../shared/widgets/question_evidence_panel.dart';
+import '../../../shared/widgets/question_reference_panel.dart';
 import '../../../shared/widgets/safe_link_text.dart';
 import '../../../shared/widgets/soft_panel.dart';
 import 'result_report_screen.dart';
@@ -902,6 +903,16 @@ class _CriterionDraftReportScreenState
                           ? 'Original score: ${report.essay.scoreCorrect}/${report.essay.scoreTotal} — ${_percent(report.essay.percent)}'
                           : 'Original score: Pending',
                     ),
+                    if (report.essay.missionId.isNotEmpty)
+                      QuestionReferencePanel(
+                        api: widget.api,
+                        token: widget.session.token,
+                        missionId: report.essay.missionId,
+                        questionIndex: 0,
+                        actorId: widget.session.user.id,
+                        asTeacher: true,
+                        allowEdit: !_busy,
+                      ),
                     if (report.essay.history != null)
                       _EvidenceHistoryNote(note: report.essay.history!),
                     if (report.essay.resultPackageId.isNotEmpty)
@@ -984,6 +995,16 @@ class _CriterionDraftReportScreenState
                                   'Theory answer',
                                 ),
                               ),
+                              if (report.theory.missionId.isNotEmpty)
+                                QuestionReferencePanel(
+                                  api: widget.api,
+                                  token: widget.session.token,
+                                  missionId: report.theory.missionId,
+                                  questionIndex: question.questionIndex,
+                                  actorId: widget.session.user.id,
+                                  asTeacher: true,
+                                  allowEdit: !_busy,
+                                ),
                               ...question.evidenceFiles.map(
                                 (file) => Padding(
                                   padding: const EdgeInsets.only(
