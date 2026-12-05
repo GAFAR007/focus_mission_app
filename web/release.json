@@ -1,6 +1,26 @@
 {
-  "version": "2.17.0",
+  "version": "2.17.1",
   "releases": [
+    {
+      "version": "2.17.1",
+      "previousVersion": "2.17.0",
+      "releasedAt": "2026-12-05T13:49:36.241Z",
+      "title": "One-tap school term filters",
+      "changes": {
+        "new": [],
+        "improved": [
+          "Filter certificate progress immediately with All terms and separate before-break and after-break buttons for Autumn, Spring and Summer.",
+          "Choose the academic year and sort order directly, with controls that fit small screens and larger text."
+        ],
+        "fixed": [
+          "Use the school's saved half-term dates and exclude holiday gaps when filtering students by their latest saved-work update."
+        ]
+      },
+      "source": {
+        "frontend": "ec81cb415c1c1d14779518ce09572924c5127e52",
+        "backend": "f3a946b2bd0e7af4883c6cd7c9adb2407ae6afac"
+      }
+    },
     {
       "version": "2.17.0",
       "previousVersion": "2.16.0",
