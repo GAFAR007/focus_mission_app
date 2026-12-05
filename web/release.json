@@ -1,6 +1,26 @@
 {
-  "version": "2.18.2",
+  "version": "2.19.0",
   "releases": [
+    {
+      "version": "2.19.0",
+      "previousVersion": "2.18.2",
+      "releasedAt": "2026-12-05T20:41:12.059Z",
+      "title": "Automatic school half-term dates",
+      "changes": {
+        "new": [
+          "School half-term defaults are ready for all students, including Years 8–11."
+        ],
+        "improved": [
+          "Open the current academic year and half-term automatically while keeping saved school dates.",
+          "Future predicted dates are labelled and can be adjusted by management."
+        ],
+        "fixed": []
+      },
+      "source": {
+        "frontend": "fe510f9f893aeeef26618f1cff298423fe6bd235",
+        "backend": "dd32803eebc61320b4eaab529a8c3cf3167e847d"
+      }
+    },
     {
       "version": "2.18.2",
       "previousVersion": "2.18.1",
