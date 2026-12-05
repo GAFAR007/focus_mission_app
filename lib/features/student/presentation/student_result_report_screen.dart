@@ -1,7 +1,7 @@
 /**
  * WHAT:
  * StudentResultReportScreen shows one completed mission result in a read-only
- * student-facing format.
+ * student-facing format with an editable PowerPoint copy.
  * WHY:
  * Students need access to their own mission evidence and certification status
  * without exposing teacher-only scoring, sending, or screenshot workflows.
@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import '../../../core/constants/app_palette.dart';
 import '../../../core/constants/app_spacing.dart';
 import '../../../core/utils/focus_mission_api.dart';
+import '../../../core/utils/download_binary_file.dart';
 import '../../../shared/models/focus_mission_models.dart';
 import '../../../shared/widgets/focus_scaffold.dart';
 import '../../../shared/widgets/question_evidence_panel.dart';
@@ -155,6 +156,50 @@ class StudentResultReportScreen extends StatefulWidget {
 class _StudentResultReportScreenState extends State<StudentResultReportScreen> {
   late final FocusMissionApi _api;
   late Future<ResultPackageData> _future;
+  bool _downloadingCopy = false;
+
+  Future<void> _downloadStudentCopy(ResultPackageData result) async {
+    if (_downloadingCopy) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    setState(() => _downloadingCopy = true);
+    try {
+      final bytes = await _api.exportOwnStudentPowerpoint(
+        token: widget.session.token,
+        resultPackageId: widget.resultPackageId,
+      );
+      if (!mounted) return;
+      final saved = await downloadBinaryFile(
+        fileName:
+            '${result.meta.studentName}-${result.displayTitle}-Student-copy.pptx'
+                .replaceAll(RegExp(r'[^A-Za-z0-9.-]+'), '-'),
+        bytes: bytes,
+        mimeType:
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            saved
+                ? 'Your editable PowerPoint downloaded.'
+                : 'Open the web app to download your PowerPoint.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Your student copy could not download. Please try again.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _downloadingCopy = false);
+    }
+  }
 
   @override
   void initState() {
@@ -262,6 +307,27 @@ class _StudentResultReportScreenState extends State<StudentResultReportScreen> {
                 ),
                 const SizedBox(height: AppSpacing.section),
                 _StudentResultMetaPanel(resultPackage: resultPackage),
+                if (const [
+                  'THEORY',
+                  'ESSAY_BUILDER',
+                ].contains(resultPackage.missionType)) ...[
+                  const SizedBox(height: AppSpacing.item),
+                  OutlinedButton.icon(
+                    key: const Key('download_own_student_copy'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: _downloadingCopy
+                        ? null
+                        : () => _downloadStudentCopy(resultPackage),
+                    icon: const Icon(Icons.slideshow_rounded),
+                    label: Text(
+                      _downloadingCopy
+                          ? 'Preparing your copy…'
+                          : 'Download student copy (.pptx)',
+                    ),
+                  ),
+                ],
                 if (certification != null) ...[
                   const SizedBox(height: AppSpacing.section),
                   _StudentResultCertificationPanel(

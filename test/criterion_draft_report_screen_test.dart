@@ -198,6 +198,7 @@ void main() {
   ) async {
     Map<String, dynamic>? savedBody;
     final requestedCopies = <String>[];
+    final requestedEditableCopies = <Uri>[];
     final requestedReferencePaths = <String>[];
     final api = FocusMissionApi(
       client: MockClient((request) async {
@@ -210,6 +211,17 @@ void main() {
         }
         if (request.url.path.endsWith('/report-navigation')) {
           return http.Response(jsonEncode(navigationJson()), 200);
+        }
+        if (request.url.path.endsWith('/student-copy.pptx')) {
+          requestedEditableCopies.add(request.url);
+          return http.Response.bytes(
+            [0x50, 0x4b, 3, 4],
+            200,
+            headers: {
+              'content-type':
+                  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            },
+          );
         }
         if (request.url.path.endsWith('/draft-report.pdf')) {
           requestedCopies.add(request.url.queryParameters['copy'] ?? '');
@@ -337,6 +349,7 @@ void main() {
     await tester.pumpAndSettle();
 
     for (final key in const [
+      Key('download_editable_student_copy'),
       Key('export_student_report_copy'),
       Key('export_teacher_report_copy'),
     ]) {
@@ -351,6 +364,11 @@ void main() {
       await tester.pumpAndSettle();
     }
     expect(requestedCopies, ['student', 'teacher']);
+    expect(
+      requestedEditableCopies.single.path,
+      contains('/task-focus/P1/student-copy.pptx'),
+    );
+    expect(requestedEditableCopies.single.queryParameters['unitId'], 'unit-11');
     expect(find.text('Draft Report PDF downloaded.'), findsNothing);
   });
 

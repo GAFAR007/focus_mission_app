@@ -2820,11 +2820,44 @@ class FocusMissionApi {
   Future<List<int>> exportStudentPowerpoint({
     required String token,
     required String studentId,
+  }) => _downloadPowerpoint(
+    token: token,
+    path:
+        '/teacher/students/${Uri.encodeComponent(studentId)}/consolidation.pptx',
+  );
+
+  Future<List<int>> exportCriterionStudentPowerpoint({
+    required String token,
+    required String studentId,
+    required String subjectId,
+    required String taskCode,
+    String? unitId,
+  }) {
+    final query = unitId == null
+        ? ''
+        : '?${Uri(queryParameters: {'unitId': unitId.isEmpty ? 'unassigned' : unitId}).query}';
+    return _downloadPowerpoint(
+      token: token,
+      path:
+          '/teacher/students/${Uri.encodeComponent(studentId)}/subjects/${Uri.encodeComponent(subjectId)}/task-focus/${Uri.encodeComponent(taskCode)}/student-copy.pptx$query',
+    );
+  }
+
+  Future<List<int>> exportOwnStudentPowerpoint({
+    required String token,
+    required String resultPackageId,
+  }) => _downloadPowerpoint(
+    token: token,
+    path:
+        '/student/results/${Uri.encodeComponent(resultPackageId)}/student-copy.pptx',
+  );
+
+  Future<List<int>> _downloadPowerpoint({
+    required String token,
+    required String path,
   }) async {
     final response = await _client.get(
-      Uri.parse(
-        '${ApiConfig.baseUrl}/teacher/students/${Uri.encodeComponent(studentId)}/consolidation.pptx',
-      ),
+      Uri.parse('${ApiConfig.baseUrl}$path'),
       headers: {'Authorization': 'Bearer $token'},
     );
     if (response.statusCode != 200) {

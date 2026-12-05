@@ -2,7 +2,7 @@
  * WHAT:
  * CriterionDraftReportScreen renders one live student/subject/Task Focus report
  * with an editable learning objective, copyable evidence, compact scoring, and
- * separate Student Copy and Teacher Copy PDF exports.
+ * separate PDF exports plus an editable student PowerPoint copy.
  * WHY:
  * Teachers need a criterion-specific working report while original submitted
  * ResultPackage evidence remains unchanged and incomplete evidence stays clear.
@@ -623,6 +623,49 @@ class _CriterionDraftReportScreenState
     }
   }
 
+  Future<void> _exportEditableStudentCopy() async {
+    if (_busy) return;
+    // WHY: Export the saved server report, matching PDF behavior. The existing
+    // Save report updates action remains the explicit teacher write boundary.
+    setState(() => _exportingCopies.add('student-pptx'));
+    try {
+      final bytes = await widget.api.exportCriterionStudentPowerpoint(
+        token: widget.session.token,
+        studentId: widget.student.id,
+        subjectId: widget.subjectId,
+        taskCode: _taskCode,
+        unitId: _unitId,
+      );
+      if (!mounted) return;
+      final saved = await downloadBinaryFile(
+        fileName:
+            '${widget.student.name}-${_unit?.title ?? "Unassigned"}-$_taskCode-Student-copy.pptx'
+                .replaceAll(RegExp(r'[^A-Za-z0-9.-]+'), '-'),
+        bytes: bytes,
+        mimeType:
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            saved
+                ? 'Editable student PowerPoint downloaded.'
+                : 'PowerPoint download is available in the web app.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _exportingCopies.remove('student-pptx'));
+    }
+  }
+
   Future<void> _exportPdf(String copy) async {
     final copyLabel = copy == 'student' ? 'Student Copy' : 'Teacher Copy';
     setState(() => _exportingCopies.add(copy));
@@ -1153,6 +1196,23 @@ class _CriterionDraftReportScreenState
                 label: _saving ? 'Saving report...' : 'Save report updates',
                 colors: AppPalette.teacherGradient,
                 onPressed: _busy ? () {} : () => _saveDraft(report),
+              ),
+              const SizedBox(height: AppSpacing.compact),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  key: const Key('download_editable_student_copy'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                  ),
+                  onPressed: _busy ? null : _exportEditableStudentCopy,
+                  icon: const Icon(Icons.slideshow_rounded),
+                  label: Text(
+                    _exportingCopies.contains('student-pptx')
+                        ? 'Preparing student copy…'
+                        : 'Download student copy (.pptx)',
+                  ),
+                ),
               ),
               const SizedBox(height: AppSpacing.compact),
               LayoutBuilder(
