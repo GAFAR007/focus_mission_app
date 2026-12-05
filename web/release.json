@@ -1,6 +1,25 @@
 {
-  "version": "2.17.1",
+  "version": "2.18.0",
   "releases": [
+    {
+      "version": "2.18.0",
+      "previousVersion": "2.17.1",
+      "releasedAt": "2026-12-05T14:17:40.316Z",
+      "title": "Learning objective and half-term filters",
+      "changes": {
+        "new": [
+          "Filter certificate progress by any available P, M or D learning objective."
+        ],
+        "improved": [],
+        "fixed": [
+          "Keep all six half-term choices visible and explain when school dates need configuration."
+        ]
+      },
+      "source": {
+        "frontend": "379e93861972900704641e95c40e49e8e61de589",
+        "backend": "852706804643c973e9c97882dea7c6bbbb7bdf89"
+      }
+    },
     {
       "version": "2.17.1",
       "previousVersion": "2.17.0",
