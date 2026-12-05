@@ -4192,15 +4192,23 @@ class ReportCriterionOption {
     required this.code,
     required this.group,
     required this.description,
+    this.wordingOptions = const [],
   });
   final String code;
   final String group;
   final String description;
+  // Saved wording contains no learner evidence or private teacher comments.
+  final List<String> wordingOptions;
   factory ReportCriterionOption.fromJson(Map<String, dynamic> json) =>
       ReportCriterionOption(
         code: (json['code'] ?? '').toString(),
         group: (json['group'] ?? '').toString(),
         description: (json['description'] ?? '').toString(),
+        wordingOptions: (json['wordingOptions'] as List? ?? const [])
+            .map((value) => value.toString())
+            .where((value) => value.trim().isNotEmpty)
+            .toSet()
+            .toList(),
       );
 }
 

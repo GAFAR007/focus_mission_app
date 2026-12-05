@@ -54,6 +54,61 @@ Map<String, dynamic> report(String unit, String code) {
   return result;
 }
 
+Map<String, dynamic> objectiveNavigation() {
+  final data = navigation();
+  data['units'][0]['criteria'] = [
+    for (final code in [
+      'P1',
+      'P2',
+      'P3',
+      'P4',
+      'P5',
+      'P6',
+      'P7',
+      'M1',
+      'M2',
+      'M3',
+      'D1',
+      'D2',
+    ])
+      {
+        'code': code,
+        'group': {'P': 'Pass', 'M': 'Merit', 'D': 'Distinction'}[code[0]],
+        'description': code == 'D2' ? '' : '$code saved learning objective',
+        'wordingOptions': code == 'P2'
+            ? ['unit-11/P2 learning objective', 'P2 alternative saved wording']
+            : <String>[],
+      },
+  ];
+  return data;
+}
+
+Map<String, dynamic> emptyReport(String unit, String code) {
+  final data = report(unit, code);
+  data['hasSubmittedEvidence'] = false;
+  for (final section in ['q5', 'q8']) {
+    data[section] = {'label': data[section]['label'], 'status': 'pending'};
+  }
+  data['essay'] = {
+    'status': 'pending',
+    'finalEssayText': '',
+    'teacherComment': '',
+  };
+  data['theory'] = {'status': 'pending', 'questions': []};
+  data['calculation'] = {
+    'status': 'pending',
+    'overallPercent': null,
+    'securedContribution': 0,
+    'rows': [],
+  };
+  data['criterionStatus'] = {
+    'status': 'pending',
+    'passed': false,
+    'reason': 'No evidence submitted',
+  };
+  return data;
+}
+
 http.Response jsonResponse(Object body) => http.Response(
   jsonEncode(body),
   200,
@@ -150,6 +205,127 @@ Future<void> capture(WidgetTester tester, GlobalKey key, String name) async {
 }
 
 void main() {
+  testWidgets(
+    'all P/M/D objectives and saved wording work without student evidence',
+    (tester) async {
+      var writes = 0;
+      final api = FocusMissionApi(
+        client: MockClient((request) async {
+          if (request.method != 'GET') writes++;
+          if (request.url.path.endsWith('/report-navigation')) {
+            return jsonResponse(objectiveNavigation());
+          }
+          final code = request.url.path
+              .split('/task-focus/')
+              .last
+              .split('/')
+              .first;
+          final data = emptyReport(
+            request.url.queryParameters['unitId']!,
+            code,
+          );
+          if (code == 'D2') {
+            data['criterionWording'] = '';
+            data['criterionWordingAvailable'] = false;
+          }
+          return jsonResponse({'report': data});
+        }),
+      );
+      await tester.binding.setSurfaceSize(const Size(1000, 1400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await mount(tester, api);
+      expect(find.text('No evidence submitted'), findsOneWidget);
+      expect(wording(tester), 'unit-11/P2 learning objective');
+      final savedPicker = find.ancestor(
+        of: find.text('Saved learning objectives'),
+        matching: find.byType(DropdownButtonFormField<String>),
+      );
+      await tester.ensureVisible(savedPicker);
+      await tester.tap(savedPicker);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('P2 alternative saved wording').last);
+      await tester.pumpAndSettle();
+      expect(wording(tester), 'P2 alternative saved wording');
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('report_criterion_unit-11/P2')),
+        -300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await Scrollable.ensureVisible(
+        tester.element(
+          find.byKey(const ValueKey('report_criterion_unit-11/P2')),
+        ),
+        alignment: 0.4,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('report_criterion_unit-11/P2')),
+      );
+      await tester.pumpAndSettle();
+      final menu = tester.widget<DropdownButton<String>>(
+        find.descendant(
+          of: find.byKey(const ValueKey('report_criterion_unit-11/P2')),
+          matching: find.byType(DropdownButton<String>),
+        ),
+      );
+      expect(
+        menu.items!.where((item) => item.enabled).map((item) => item.value),
+        [
+          'P1',
+          'P2',
+          'P3',
+          'P4',
+          'P5',
+          'P6',
+          'P7',
+          'M1',
+          'M2',
+          'M3',
+          'D1',
+          'D2',
+        ],
+      );
+      await tester.scrollUntilVisible(
+        find.text('D2'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(find.text('D2').last);
+      await tester.pumpAndSettle();
+      expect(wording(tester), '');
+      await tester.ensureVisible(
+        find.text('No learning objective is saved yet.'),
+      );
+      expect(find.text('No learning objective is saved yet.'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('report_criterion_unit-11/D2')),
+        -300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await Scrollable.ensureVisible(
+        tester.element(
+          find.byKey(const ValueKey('report_criterion_unit-11/D2')),
+        ),
+        alignment: 0.4,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('report_criterion_unit-11/D2')),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('P2 — P2 saved learning objective'),
+        -200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(find.text('P2 — P2 saved learning objective').last);
+      await tester.pumpAndSettle();
+      expect(wording(tester), 'P2 alternative saved wording');
+      expect(writes, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'switches exact P2/M2 scope and restores independent unsaved drafts',
     (tester) async {
@@ -339,11 +515,12 @@ void main() {
           }
           addTearDown(() => tester.binding.setSurfaceSize(null));
           final api = FocusMissionApi(
-            client: MockClient(
-              (request) async => request.url.path.endsWith('/report-navigation')
-                  ? jsonResponse(navigation())
-                  : jsonResponse({'report': report('unit-11', 'P2')}),
-            ),
+            client: MockClient((request) async {
+              if (request.url.path.endsWith('/report-navigation')) {
+                return jsonResponse(objectiveNavigation());
+              }
+              return jsonResponse({'report': emptyReport('unit-11', 'P2')});
+            }),
           );
           final key = GlobalKey();
           final label =
@@ -359,7 +536,37 @@ void main() {
           );
           expect(tester.takeException(), isNull);
           await capture(tester, key, label);
-          await tester.ensureVisible(find.text('Save a unit number'));
+          final picker = find.ancestor(
+            of: find.text('Saved learning objectives'),
+            matching: find.byType(DropdownButtonFormField<String>),
+          );
+          await tester.scrollUntilVisible(
+            picker,
+            300,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await Scrollable.ensureVisible(
+            tester.element(picker),
+            alignment: 0.4,
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(picker);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          await capture(tester, key, '$label-objectives');
+          await tester.tap(find.text('P2 alternative saved wording').last);
+          await tester.pumpAndSettle();
+          expect(wording(tester), 'P2 alternative saved wording');
+          await tester.scrollUntilVisible(
+            find.text('Save a unit number'),
+            -300,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await Scrollable.ensureVisible(
+            tester.element(find.text('Save a unit number')),
+            alignment: 0.4,
+          );
+          await tester.pumpAndSettle();
           await tester.tap(find.text('Save a unit number'));
           await tester.pumpAndSettle();
           if (narrow) {

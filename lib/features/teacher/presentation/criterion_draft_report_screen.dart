@@ -365,7 +365,7 @@ class _CriterionDraftReportScreenState
             itemHeight: null,
             menuMaxHeight: 440,
             decoration: const InputDecoration(
-              labelText: 'Assessment criterion',
+              labelText: 'Learning objective / criterion',
               border: OutlineInputBorder(),
             ),
             selectedItemBuilder: (context) => _criterionMenuItems()
@@ -412,6 +412,62 @@ class _CriterionDraftReportScreenState
     return criterion == null || criterion.description.isEmpty
         ? code
         : '$code — ${criterion.description}';
+  }
+
+  Widget _savedWordingPicker() {
+    final options =
+        _unit?.criteria
+            .where((item) => item.code == _taskCode)
+            .firstOrNull
+            ?.wordingOptions ??
+        <String>[];
+    if (options.length < 2) return const SizedBox.shrink();
+    // WHY: Several teacher-saved versions may exist. Choosing one changes only
+    // this report's draft; it never replaces another learner's saved wording.
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: ValueListenableBuilder<TextEditingValue>(
+        valueListenable: _criterionWordingController,
+        builder: (context, value, child) => DropdownButtonFormField<String>(
+          key: ValueKey('report_wording_$_scopeKey/${value.text}'),
+          initialValue: options.contains(value.text) ? value.text : null,
+          isExpanded: true,
+          itemHeight: null,
+          menuMaxHeight: 440,
+          decoration: const InputDecoration(
+            labelText: 'Saved learning objectives',
+            helperText:
+                'Choose existing wording or edit below. Save to keep your changes.',
+            helperMaxLines: 3,
+            border: OutlineInputBorder(),
+          ),
+          hint: const Text('Choose saved wording'),
+          selectedItemBuilder: (context) => options
+              .map(
+                (wording) =>
+                    Text(wording, maxLines: 2, overflow: TextOverflow.ellipsis),
+              )
+              .toList(),
+          items: options
+              .map(
+                (wording) => DropdownMenuItem(
+                  value: wording,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Text(wording, softWrap: true),
+                  ),
+                ),
+              )
+              .toList(),
+          onChanged: _busy
+              ? null
+              : (wording) {
+                  if (wording != null)
+                    _criterionWordingController.text = wording;
+                },
+        ),
+      ),
+    );
   }
 
   List<DropdownMenuItem<String>> _criterionMenuItems() {
@@ -779,6 +835,7 @@ class _CriterionDraftReportScreenState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    _savedWordingPicker(),
                     TextField(
                       key: const Key('criterion_wording_field'),
                       style: Theme.of(context).textTheme.bodyLarge?.copyWith(
