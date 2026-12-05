@@ -1221,7 +1221,18 @@ void main() {
       );
       expect(find.text('No certification objectives set yet.'), findsOneWidget);
       // WHY: The responsive roster scrolls its search controls with the cards.
-      await tester.ensureVisible(find.byType(TextField));
+      await tester.scrollUntilVisible(
+        find.byType(TextField),
+        -200,
+        scrollable: find.descendant(
+          of: dialog,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'year 11');
       await tester.pump();
