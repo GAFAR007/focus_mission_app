@@ -19,6 +19,7 @@
  * Each learner can download a section-editable consolidation PowerPoint.
  * Each student row offers a static teacher PDF, editable student PowerPoint,
  * and PDF ZIP of current Task Focus reports and evidence grouped by unit.
+ * Teacher list filters use saved-work timestamps and explicit reporting terms.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
@@ -8694,6 +8695,159 @@ class _AllStudentCertificationDialogState
   final Map<String, String> _teacherErrors = {};
   late final List<StudentSummary> _students;
   String _query = '';
+  String _updateSort = 'name';
+  String _updateTerm = 'all';
+  int _updateYear = DateTime.now().toUtc().year;
+
+  SubjectCertificationSummary? _latestWorkUpdate(String studentId) {
+    SubjectCertificationSummary? latest;
+    for (final summary
+        in _certifications[studentId] ?? <SubjectCertificationSummary>[]) {
+      final at = summary.latestWorkUpdatedAt;
+      if (at != null &&
+          (latest == null || at.isAfter(latest.latestWorkUpdatedAt!))) {
+        latest = summary;
+      }
+    }
+    return latest;
+  }
+
+  bool _matchesUpdateTerm(StudentSummary student) {
+    if (_updateTerm == 'all') return true;
+    // WHY: Keep unavailable/loading rows visible rather than treating missing
+    // activity data as proof that a student has no work in the selected term.
+    if (_errors.contains(student.id) ||
+        !_certifications.containsKey(student.id)) {
+      return true;
+    }
+    final on = _latestWorkUpdate(student.id)?.latestWorkUpdatedOn;
+    if (on == null || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(on)) {
+      return false;
+    }
+    final year = int.parse(on.substring(0, 4));
+    final month = int.parse(on.substring(5, 7));
+    return year == _updateYear &&
+        switch (_updateTerm) {
+          'autumn' => month >= 9 && month <= 12,
+          'spring' => month >= 1 && month <= 3,
+          'summer' => month >= 4 && month <= 8,
+          _ => false,
+        };
+  }
+
+  Future<void> _showUpdateFilters() async {
+    var sort = _updateSort;
+    var term = _updateTerm;
+    var year = _updateYear;
+    final years = <int>{DateTime.now().toUtc().year, year};
+    for (final student in _students) {
+      final on = _latestWorkUpdate(student.id)?.latestWorkUpdatedOn;
+      final value = on == null ? null : int.tryParse(on.split('-').first);
+      if (value != null) years.add(value);
+    }
+    final orderedYears = years.toList()..sort((a, b) => b.compareTo(a));
+    final selected = await showDialog<({String sort, String term, int year})>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('Filter students'),
+          scrollable: true,
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  key: const Key('student_update_sort'),
+                  initialValue: sort,
+                  decoration: const InputDecoration(labelText: 'Sort by'),
+                  isExpanded: true,
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'name',
+                      child: Text('Student name'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'latest',
+                      child: Text('Latest updated first'),
+                    ),
+                  ],
+                  onChanged: (value) => update(() => sort = value ?? 'name'),
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  key: const Key('student_update_term'),
+                  initialValue: term,
+                  decoration: const InputDecoration(
+                    labelText: 'Latest work updated in',
+                  ),
+                  isExpanded: true,
+                  items: const [
+                    DropdownMenuItem(value: 'all', child: Text('All terms')),
+                    DropdownMenuItem(
+                      value: 'autumn',
+                      child: Text('Autumn · Sep–Dec'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'spring',
+                      child: Text('Spring · Jan–Mar'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'summer',
+                      child: Text('Summer · Apr–Aug'),
+                    ),
+                  ],
+                  onChanged: (value) => update(() => term = value ?? 'all'),
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<int>(
+                  key: const Key('student_update_year'),
+                  initialValue: year,
+                  decoration: const InputDecoration(labelText: 'Calendar year'),
+                  isExpanded: true,
+                  items: [
+                    for (final value in orderedYears)
+                      DropdownMenuItem(value: value, child: Text('$value')),
+                  ],
+                  onChanged: term == 'all'
+                      ? null
+                      : (value) => update(() => year = value ?? year),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Fixed reporting periods, using Europe/London dates. Filters use the latest saved work update.',
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, (
+                sort: 'name',
+                term: 'all',
+                year: DateTime.now().toUtc().year,
+              )),
+              child: const Text('Reset'),
+            ),
+            FilledButton(
+              key: const Key('apply_student_update_filters'),
+              onPressed: () =>
+                  Navigator.pop(context, (sort: sort, term: term, year: year)),
+              child: const Text('Apply'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (selected == null || !mounted) return;
+    // WHY: These controls change presentation only; downloads and server
+    // qualification totals continue to use the existing authorized evidence.
+    setState(() {
+      _updateSort = selected.sort;
+      _updateTerm = selected.term;
+      _updateYear = selected.year;
+    });
+  }
 
   @override
   void initState() {
@@ -8953,6 +9107,12 @@ class _AllStudentCertificationDialogState
               ),
               if (student.yearGroup.isNotEmpty)
                 Text(student.yearGroup, style: mutedStyle),
+              Text(
+                _latestWorkUpdate(student.id)?.latestWorkUpdatedOn != null
+                    ? 'Last work update: ${_latestWorkUpdate(student.id)!.latestWorkUpdatedOn}'
+                    : 'Last work update unavailable',
+                style: mutedStyle,
+              ),
             ],
           ),
         ),
@@ -9132,10 +9292,26 @@ class _AllStudentCertificationDialogState
     final students = _students
         .where((student) {
           return '${student.name} ${student.yearGroup}'.toLowerCase().contains(
-            _query,
-          );
+                _query,
+              ) &&
+              _matchesUpdateTerm(student);
         })
         .toList(growable: false);
+    if (_updateSort == 'latest') {
+      students.sort((a, b) {
+        final first = _latestWorkUpdate(a.id)?.latestWorkUpdatedAt;
+        final second = _latestWorkUpdate(b.id)?.latestWorkUpdatedAt;
+        if (first != null && second != null) {
+          final compared = second.compareTo(first);
+          if (compared != 0) return compared;
+        } else if (first != null) {
+          return -1;
+        } else if (second != null) {
+          return 1;
+        }
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+    }
     final loaded = _certifications.length + _errors.length;
     return Dialog(
       insetPadding: const EdgeInsets.all(12),
@@ -9166,43 +9342,111 @@ class _AllStudentCertificationDialogState
                   ],
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'Green: passed · Yellow: awaiting review · Red: not yet passed · Blue: not started',
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  decoration: const InputDecoration(
-                    labelText: 'Search students or year group',
-                    prefixIcon: Icon(Icons.search_rounded),
-                  ),
-                  onChanged: (value) =>
-                      setState(() => _query = value.trim().toLowerCase()),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '${students.length} of ${_students.length} assigned students',
-                ),
-                if (loaded < _students.length) ...[
-                  const SizedBox(height: 8),
-                  LinearProgressIndicator(value: loaded / _students.length),
-                ],
-                const SizedBox(height: 12),
+                // WHY: Keep Close visible; scroll filters with the roster so
+                // short screens can reach all settings without an overflow.
                 Expanded(
-                  child: students.isEmpty
-                      ? Center(
-                          child: Text(
-                            _students.isEmpty
-                                ? _noTeacherStudentsMessage
-                                : 'No students match your search.',
+                  child: CustomScrollView(
+                    slivers: [
+                      SliverToBoxAdapter(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Text(
+                              'Green: passed · Yellow: awaiting review · Red: not yet passed · Blue: not started',
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              decoration: const InputDecoration(
+                                labelText: 'Search students or year group',
+                                prefixIcon: Icon(Icons.search_rounded),
+                              ),
+                              onChanged: (value) => setState(
+                                () => _query = value.trim().toLowerCase(),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            // WHY: Keep the filter reachable on short phone screens while
+                            // allowing active settings to wrap beside the button.
+                            Row(
+                              children: [
+                                OutlinedButton.icon(
+                                  key: const Key('filter_student_updates'),
+                                  onPressed: _showUpdateFilters,
+                                  icon: const Icon(Icons.filter_list_rounded),
+                                  label: Text(
+                                    _updateSort == 'latest' ||
+                                            _updateTerm != 'all'
+                                        ? 'Filter •'
+                                        : 'Filter',
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${students.length} of ${_students.length} assigned students',
+                                      ),
+                                      if (MediaQuery.sizeOf(context).width >=
+                                              480 &&
+                                          (_updateSort == 'latest' ||
+                                              _updateTerm != 'all'))
+                                        Text(
+                                          [
+                                            if (_updateSort == 'latest')
+                                              'Latest updated first',
+                                            if (_updateTerm != 'all')
+                                              '${switch (_updateTerm) {
+                                                'autumn' => 'Autumn',
+                                                'spring' => 'Spring',
+                                                _ => 'Summer',
+                                              }} $_updateYear',
+                                          ].join(' · '),
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.bodySmall,
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (loaded < _students.length) ...[
+                              const SizedBox(height: 8),
+                              LinearProgressIndicator(
+                                value: loaded / _students.length,
+                              ),
+                            ],
+                            const SizedBox(height: 12),
+                          ],
+                        ),
+                      ),
+                      if (students.isEmpty)
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: Center(
+                            child: Text(
+                              _students.isEmpty
+                                  ? _noTeacherStudentsMessage
+                                  : _updateTerm == 'all'
+                                  ? 'No students match your search.'
+                                  : 'No students match these filters.',
+                            ),
                           ),
                         )
-                      : ListView.separated(
-                          itemCount: students.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: 12),
-                          itemBuilder: (_, index) =>
-                              _buildStudent(students[index]),
+                      else
+                        SliverList(
+                          delegate: SliverChildBuilderDelegate(
+                            (_, index) => index.isOdd
+                                ? const SizedBox(height: 12)
+                                : _buildStudent(students[index ~/ 2]),
+                            childCount: students.length * 2 - 1,
+                          ),
                         ),
+                    ],
+                  ),
                 ),
               ],
             ),

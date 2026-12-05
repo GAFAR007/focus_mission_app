@@ -717,6 +717,8 @@ class CertificationEvidenceRow {
 
 class SubjectCertificationSummary {
   const SubjectCertificationSummary({
+    this.latestWorkUpdatedAt,
+    this.latestWorkUpdatedOn,
     required this.subjectId,
     required this.subjectName,
     required this.subjectIcon,
@@ -739,6 +741,10 @@ class SubjectCertificationSummary {
   });
 
   final String subjectId;
+  // WHY: Server timestamps describe saved work activity only; they do not
+  // replace certification completion dates or change qualification progress.
+  final DateTime? latestWorkUpdatedAt;
+  final String? latestWorkUpdatedOn;
   final String subjectName;
   final String subjectIcon;
   final String subjectColor;
@@ -760,6 +766,8 @@ class SubjectCertificationSummary {
 
   factory SubjectCertificationSummary.fromJson(Map<String, dynamic> json) {
     return SubjectCertificationSummary(
+      latestWorkUpdatedAt: _asNullableDateTime(json['latestWorkUpdatedAt']),
+      latestWorkUpdatedOn: _asOptionalString(json['latestWorkUpdatedOn']),
       subjectId: (json['subjectId'] ?? '').toString(),
       subjectName: (json['subjectName'] ?? '').toString(),
       subjectIcon: (json['subjectIcon'] ?? '').toString(),

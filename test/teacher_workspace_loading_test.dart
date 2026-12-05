@@ -6,6 +6,8 @@
  * secondary responses must never overwrite a newly selected learner.
  * The all-student certification view must preserve status colours and handle
  * independent loading failures without changing the selected learner.
+ * Roster filters use saved work dates, fixed UK reporting periods and explicit
+ * years without changing certification totals or the three export actions.
  * HOW:
  * Use delayed HTTP fixtures to prove dependency waves, then pump the real
  * teacher screen with controllable supplemental responses.
@@ -391,10 +393,15 @@ class _CertificationOverviewApi extends _ControlledTeacherWorkspaceApi {
   }
 }
 
-SubjectCertificationSummary _overviewCertification() {
+SubjectCertificationSummary _overviewCertification({
+  String? updatedAt,
+  String? updatedOn,
+}) {
   return SubjectCertificationSummary.fromJson({
     'subjectId': 'business',
     'subjectName': 'Business',
+    'latestWorkUpdatedAt': updatedAt,
+    'latestWorkUpdatedOn': updatedOn,
     'certificationLabel': 'Course Certification',
     'requiredTaskCodes': ['D1', 'M4', 'P10', 'P3', 'P2', 'P1'],
     'passedTaskCodes': ['P1'],
@@ -430,6 +437,184 @@ Future<void> _pumpTeacherScreen(
 }
 
 void main() {
+  for (final width in [320.0, 1440.0]) {
+    testWidgets(
+      'roster latest update and fixed term filters combine with search at $width',
+      (tester) async {
+        final api = _CertificationOverviewApi();
+        await _pumpTeacherScreen(tester, api);
+        api.supplementalByStudent['student-a']!.complete(
+          _supplementalFor('student-a', 'Ready'),
+        );
+        await tester.pump();
+        await tester.tap(
+          find.byKey(const Key('view_all_students_certification')),
+        );
+        await tester.pump();
+        api.requests['student-a']!.complete([
+          _overviewCertification(
+            updatedAt: '2026-03-31T23:30:00Z',
+            updatedOn: '2026-04-01',
+          ),
+        ]);
+        api.requests['student-b']!.complete([
+          _overviewCertification(
+            updatedAt: '2026-08-31T23:30:00Z',
+            updatedOn: '2026-09-01',
+          ),
+        ]);
+        await tester.pumpAndSettle();
+        final overview = tester.widget(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget.runtimeType.toString() ==
+                '_AllStudentCertificationDialog',
+          ),
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.binding.setSurfaceSize(Size(width, 1800));
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => overview,
+                  ),
+                  child: const Text('Open students'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open students'));
+        await tester.pumpAndSettle();
+        final alpha = find.byKey(
+          const ValueKey('certification_student_student-a'),
+        );
+        final beta = find.byKey(
+          const ValueKey('certification_student_student-b'),
+        );
+        Future<void> choose(String key, String label) async {
+          await tester.tap(find.byKey(Key(key)));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(label).last);
+          await tester.pumpAndSettle();
+        }
+
+        Future<void> filter(String term, {bool latest = false}) async {
+          await tester.ensureVisible(
+            find.byKey(const Key('filter_student_updates')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('filter_student_updates')));
+          await tester.pumpAndSettle();
+          if (latest) {
+            await choose('student_update_sort', 'Latest updated first');
+          }
+          await choose('student_update_term', term);
+          if (term != 'All terms') await choose('student_update_year', '2026');
+          await tester.tap(
+            find.byKey(const Key('apply_student_update_filters')),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        Finder rows() => find.byWidgetPredicate(
+          (widget) =>
+              widget.key is ValueKey<String> &&
+              (widget.key! as ValueKey<String>).value.startsWith(
+                'certification_student_',
+              ),
+        );
+        expect(
+          tester.widget(rows().first).key,
+          const ValueKey('certification_student_student-a'),
+        );
+        await filter('All terms', latest: true);
+        expect(
+          tester.widget(rows().first).key,
+          const ValueKey('certification_student_student-b'),
+        );
+        await filter('Summer · Apr–Aug');
+        expect(alpha, findsOneWidget);
+        expect(beta, findsNothing);
+        expect(find.text('Last work update: 2026-04-01'), findsOneWidget);
+        // WHY: A December completion stamp must not replace the actual April save.
+        expect(
+          find.descendant(
+            of: alpha,
+            matching: find.text('1/6 passed · 17% complete'),
+          ),
+          findsOneWidget,
+        );
+        for (final key in [
+          'certification_teacher_pdf_student-a',
+          'certification_download_student-a',
+          'certification_pdf_zip_student-a',
+        ]) {
+          expect(find.byKey(ValueKey(key)), findsOneWidget);
+        }
+        await filter('Spring · Jan–Mar');
+        expect(find.text('No students match these filters.'), findsOneWidget);
+        await filter('Autumn · Sep–Dec');
+        expect(beta, findsOneWidget);
+        expect(alpha, findsNothing);
+        await tester.enterText(find.byType(TextField), 'Alpha');
+        await tester.pumpAndSettle();
+        expect(find.text('No students match these filters.'), findsOneWidget);
+        await tester.enterText(find.byType(TextField), '');
+        await tester.tap(find.byKey(const Key('filter_student_updates')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Reset'));
+        await tester.pumpAndSettle();
+        expect(find.text('2 of 2 assigned students'), findsOneWidget);
+        expect(
+          tester.widget(rows().first).key,
+          const ValueKey('certification_student_student-a'),
+        );
+        expect(tester.takeException(), isNull);
+        // WHY: Selecting Autumn must not mix updates from different years.
+        await tester.tap(find.byTooltip('Close certificate progress'));
+        await tester.pumpAndSettle();
+        api.requests['student-b'] =
+            Completer<List<SubjectCertificationSummary>>()..complete([
+              _overviewCertification(
+                updatedAt: '2025-12-01T10:00:00Z',
+                updatedOn: '2025-12-01',
+              ),
+            ]);
+        await tester.tap(find.text('Open students'));
+        await tester.pumpAndSettle();
+        await filter('Autumn · Sep–Dec');
+        expect(find.text('No students match these filters.'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('filter_student_updates')));
+        await tester.pumpAndSettle();
+        await choose('student_update_year', '2025');
+        await tester.tap(find.byKey(const Key('apply_student_update_filters')));
+        await tester.pumpAndSettle();
+        expect(beta, findsOneWidget);
+        expect(alpha, findsNothing);
+        // WHY: An unavailable row stays visible for retry during filtering.
+        await tester.tap(find.byTooltip('Close certificate progress'));
+        await tester.pumpAndSettle();
+        api.requests['student-b'] =
+            Completer<List<SubjectCertificationSummary>>();
+        await tester.tap(find.text('Open students'));
+        await tester.pump();
+        api.requests['student-b']!.completeError(
+          Exception('Synthetic unavailable activity'),
+        );
+        await tester.pumpAndSettle();
+        await filter('Summer · Apr–Aug');
+        expect(find.text('2 of 2 assigned students'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   test(
     'teacher copy API downloads PDF and rejects invalid or denied responses',
     () async {
