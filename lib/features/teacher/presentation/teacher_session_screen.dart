@@ -8698,6 +8698,7 @@ class _AllStudentCertificationDialogState
   String _query = '';
   String _updateSort = 'name';
   String _updateTerm = 'all';
+  String _objective = 'all';
   List<SchoolReportingCalendar> _reportingCalendars = [];
   String? _academicYear;
   bool _calendarsLoading = true;
@@ -8732,6 +8733,25 @@ class _AllStudentCertificationDialogState
     return period != null &&
         on.compareTo(period.startDate) >= 0 &&
         on.compareTo(period.endDate) <= 0;
+  }
+
+  List<String> get _availableObjectives => _orderedTaskCodes(
+    {
+      for (final summaries in _certifications.values)
+        for (final summary in summaries) ...summary.requiredTaskCodes,
+    }.toList(),
+  );
+
+  bool _matchesObjective(StudentSummary student) {
+    // WHY: An unavailable row is not evidence that an objective is absent.
+    if (_objective == 'all' ||
+        _errors.contains(student.id) ||
+        !_certifications.containsKey(student.id)) {
+      return true;
+    }
+    return _certifications[student.id]!.any(
+      (summary) => summary.requiredTaskCodes.contains(_objective),
+    );
   }
 
   SchoolReportingCalendar? get _selectedCalendar {
@@ -8792,7 +8812,7 @@ class _AllStudentCertificationDialogState
   }
 
   // WHAT: One-tap before/after-break buttons replace the separate Filter dialog.
-  // WHY: All six saved periods should be discoverable and apply immediately.
+  // WHY: All six periods remain discoverable, including missing school dates.
   // HOW: Change only roster presentation; downloads retain their own scope.
   Widget _buildUpdateFilters(int visibleStudents) {
     final calendar = _selectedCalendar;
@@ -8809,7 +8829,22 @@ class _AllStudentCertificationDialogState
               spacing: 12,
               runSpacing: 12,
               children: [
-                if (calendar != null)
+                if (calendar == null)
+                  SizedBox(
+                    width: width,
+                    child: DropdownButtonFormField<String>(
+                      key: const Key('student_update_year_unavailable'),
+                      decoration: const InputDecoration(
+                        labelText: 'Academic year',
+                      ),
+                      hint: const Text('School dates not configured'),
+                      isExpanded: true,
+                      isDense: false,
+                      items: const [],
+                      onChanged: null,
+                    ),
+                  )
+                else
                   SizedBox(
                     width: width,
                     child: DropdownButtonFormField<String>(
@@ -8836,6 +8871,29 @@ class _AllStudentCertificationDialogState
                       }),
                     ),
                   ),
+                SizedBox(
+                  width: width,
+                  child: DropdownButtonFormField<String>(
+                    key: const Key('student_objective_filter'),
+                    initialValue: _objective,
+                    decoration: const InputDecoration(
+                      labelText: 'Learning objective',
+                    ),
+                    isExpanded: true,
+                    isDense: false,
+                    itemHeight: null,
+                    items: [
+                      const DropdownMenuItem(
+                        value: 'all',
+                        child: Text('All learning objectives'),
+                      ),
+                      for (final code in _availableObjectives)
+                        DropdownMenuItem(value: code, child: Text(code)),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _objective = value ?? 'all'),
+                  ),
+                ),
                 SizedBox(
                   width: width,
                   child: DropdownButtonFormField<String>(
@@ -8892,87 +8950,95 @@ class _AllStudentCertificationDialogState
         else if (calendar == null)
           const Text(
             'No school half-term dates are configured. Ask school management to save them.',
-          )
-        else ...[
-          LayoutBuilder(
-            builder: (context, constraints) {
-              // WHY: Reserve the selected checkmark and scaled label width;
-              // narrow phones and larger text must never truncate a term name.
-              final label = TextPainter(
-                text: TextSpan(
-                  text: 'Autumn 2',
-                  style:
-                      ChipTheme.of(context).labelStyle ??
-                      Theme.of(context).textTheme.labelLarge,
-                ),
-                textDirection: Directionality.of(context),
-                textScaler: MediaQuery.textScalerOf(context),
-              )..layout();
-              final minimumButtonWidth = label.width + 72;
-              label.dispose();
-              final pairWidth = minimumButtonWidth * 2 + 8;
-              final width = constraints.maxWidth >= pairWidth * 3 + 24
-                  ? (constraints.maxWidth - 24) / 3
-                  : constraints.maxWidth;
-              final buttonWidth = width >= pairWidth ? (width - 8) / 2 : width;
-              return Wrap(
-                spacing: 12,
-                runSpacing: 8,
-                children: [
-                  for (final season in ['Autumn', 'Spring', 'Summer'])
-                    SizedBox(
-                      width: width,
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final part in [1, 2])
-                            SizedBox(
-                              width: buttonWidth,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  ChoiceChip(
-                                    key: ValueKey(
-                                      'student_half_term_$season $part',
-                                    ),
-                                    label: Text('$season $part'),
-                                    selected: _updateTerm == '$season $part',
-                                    onSelected:
-                                        calendar.halfTerms.any(
-                                          (p) => p.name == '$season $part',
-                                        )
-                                        ? (_) => setState(
-                                            () => _updateTerm = '$season $part',
-                                          )
-                                        : null,
-                                  ),
-                                  Text(
-                                    part == 1 ? 'Before break' : 'After break',
-                                    textAlign: TextAlign.center,
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodySmall,
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                ],
-              );
-            },
           ),
-          const SizedBox(height: 8),
-          Text(
-            selected == null
-                ? 'Latest saved work update · all dates'
-                : '${selected.name} · ${selected.startDate} – ${selected.endDate} · latest saved work update',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ],
         const SizedBox(height: 8),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            // WHY: Reserve the selected checkmark and scaled label width;
+            // narrow phones and larger text must never truncate a term name.
+            final label = TextPainter(
+              text: TextSpan(
+                text: 'Autumn 2',
+                style:
+                    ChipTheme.of(context).labelStyle ??
+                    Theme.of(context).textTheme.labelLarge,
+              ),
+              textDirection: Directionality.of(context),
+              textScaler: MediaQuery.textScalerOf(context),
+            )..layout();
+            final minimumButtonWidth = label.width + 72;
+            label.dispose();
+            final pairWidth = minimumButtonWidth * 2 + 8;
+            final width = constraints.maxWidth >= pairWidth * 3 + 24
+                ? (constraints.maxWidth - 24) / 3
+                : constraints.maxWidth;
+            final buttonWidth = width >= pairWidth ? (width - 8) / 2 : width;
+            return Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                for (final season in ['Autumn', 'Spring', 'Summer'])
+                  SizedBox(
+                    width: width,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final part in [1, 2])
+                          SizedBox(
+                            width: buttonWidth,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                ChoiceChip(
+                                  key: ValueKey(
+                                    'student_half_term_$season $part',
+                                  ),
+                                  label: Text('$season $part'),
+                                  selected: _updateTerm == '$season $part',
+                                  onSelected:
+                                      !_calendarsLoading &&
+                                          !_calendarError &&
+                                          calendar != null &&
+                                          calendar.halfTerms.any(
+                                            (p) => p.name == '$season $part',
+                                          )
+                                      ? (_) => setState(
+                                          () => _updateTerm = '$season $part',
+                                        )
+                                      : null,
+                                ),
+                                Text(
+                                  calendar == null
+                                      ? 'Dates not configured'
+                                      : part == 1
+                                      ? 'Before break'
+                                      : 'After break',
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 8),
+        Text(
+          selected == null
+              ? 'Latest saved work update · all dates'
+              : '${selected.name} · ${selected.startDate} – ${selected.endDate} · latest saved work update',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 8),
+        if (_objective != 'all')
+          Text(
+            'Showing $_objective · progress bars and totals show the whole certification. Downloads have their own scope.',
+          ),
         Text('$visibleStudents of ${_students.length} assigned students'),
       ],
     );
@@ -9364,7 +9430,13 @@ class _AllStudentCertificationDialogState
   }
 
   Widget _buildStudent(StudentSummary student) {
-    final summaries = _certifications[student.id];
+    final summaries = _certifications[student.id]
+        ?.where(
+          (summary) =>
+              _objective == 'all' ||
+              summary.requiredTaskCodes.contains(_objective),
+        )
+        .toList(growable: false);
     final mutedStyle = Theme.of(
       context,
     ).textTheme.bodySmall?.copyWith(color: AppPalette.textMuted);
@@ -9539,7 +9611,11 @@ class _AllStudentCertificationDialogState
                   runSpacing: 6,
                   children: [
                     for (final code in _orderedTaskCodes(
-                      summary.requiredTaskCodes,
+                      summary.requiredTaskCodes
+                          .where(
+                            (code) => _objective == 'all' || code == _objective,
+                          )
+                          .toList(),
                     ))
                       Builder(
                         builder: (context) {
@@ -9577,7 +9653,8 @@ class _AllStudentCertificationDialogState
           return '${student.name} ${student.yearGroup}'.toLowerCase().contains(
                 _query,
               ) &&
-              _matchesUpdateTerm(student);
+              _matchesUpdateTerm(student) &&
+              _matchesObjective(student);
         })
         .toList(growable: false);
     if (_updateSort == 'latest') {
@@ -9689,7 +9766,7 @@ class _AllStudentCertificationDialogState
                             child: Text(
                               _students.isEmpty
                                   ? _noTeacherStudentsMessage
-                                  : _updateTerm == 'all'
+                                  : _updateTerm == 'all' && _objective == 'all'
                                   ? 'No students match your search.'
                                   : 'No students match these filters.',
                             ),
