@@ -1,6 +1,26 @@
 {
-  "version": "2.21.0",
+  "version": "2.21.1",
   "releases": [
+    {
+      "version": "2.21.1",
+      "previousVersion": "2.21.0",
+      "releasedAt": "2026-12-06T03:25:22.924Z",
+      "title": "Keep Test and Exam written answers safe",
+      "changes": {
+        "new": [],
+        "improved": [
+          "Written answers show Saving, Saved or a retry option, and retry automatically after connectivity returns."
+        ],
+        "fixed": [
+          "Fixed intermittent clearing of Test and Exam writing when a heartbeat or delayed autosave returned older answers.",
+          "Written answers save in order, stay intact when switching questions, and must save before manual submission."
+        ]
+      },
+      "source": {
+        "frontend": "05b03ad81638aa2a90077c5282e2d1a74c6d1c54",
+        "backend": "b32c02b9c809d6d6ab45ed09d72a27b57bc80e0d"
+      }
+    },
     {
       "version": "2.21.0",
       "previousVersion": "2.20.2",
