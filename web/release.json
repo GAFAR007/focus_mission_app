@@ -1,6 +1,25 @@
 {
-  "version": "2.20.0",
+  "version": "2.20.1",
   "releases": [
+    {
+      "version": "2.20.1",
+      "previousVersion": "2.20.0",
+      "releasedAt": "2026-12-06T02:07:41.926Z",
+      "title": "Review multiple choice alongside your final essay",
+      "changes": {
+        "new": [],
+        "improved": [
+          "Switch between saved multiple-choice sentences and your final essay without losing your writing."
+        ],
+        "fixed": [
+          "Completed essay-builder choices remain available to review after final writing unlocks."
+        ]
+      },
+      "source": {
+        "frontend": "6c3f8e65012d254ea71123015290997460ca6361",
+        "backend": "65174139ba87b68abfdb861ff7f7d2475f40192e"
+      }
+    },
     {
       "version": "2.20.0",
       "previousVersion": "2.19.3",
