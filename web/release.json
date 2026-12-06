@@ -1,6 +1,27 @@
 {
-  "version": "2.20.1",
+  "version": "2.20.2",
   "releases": [
+    {
+      "version": "2.20.2",
+      "previousVersion": "2.20.1",
+      "releasedAt": "2026-12-06T02:39:43.509Z",
+      "title": "A clearer Test and Exam workspace",
+      "changes": {
+        "new": [],
+        "improved": [
+          "Tests and Exams use the shared learning design, with light reading cards and warm guidance in dark mode.",
+          "Teacher paper browsing, previews and editing share the updated design on phones and desktops."
+        ],
+        "fixed": [
+          "Paper settings and answer choices stay readable with enlarged text.",
+          "The live written-answer word count updates as you type."
+        ]
+      },
+      "source": {
+        "frontend": "49f9cc96c5137b6a5fe509a7ee7bcad1be359434",
+        "backend": "63d7c431bb3d59a4f6d66e47489d9cb62be0a04d"
+      }
+    },
     {
       "version": "2.20.1",
       "previousVersion": "2.20.0",
