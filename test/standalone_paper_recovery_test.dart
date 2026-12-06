@@ -1,7 +1,7 @@
 /**
- * WHAT: Exercises teacher Test and Exam browsing, preview, and publishing.
- * WHY: A teacher must open the right learner's saved questions and retain the
- * existing publishing checks while combining subject, type, and status filters.
+ * WHAT: Exercises merged Test and Exam controls and teacher session recovery.
+ * WHY: Refresh, reset and resume must target the selected learner's saved paper,
+ * including published papers whose student has not begun a sitting yet.
  * HOW: Pump the real library and editor using a synthetic, recording API.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
@@ -93,6 +93,23 @@ class _PaperApi extends FocusMissionApi {
   final requests = <String>[];
   final publishedIds = <String>[];
   final reinstatedIds = <String>[];
+  final refreshedIds = <String>[];
+  final resetIds = <String>[];
+  StandalonePaperSessionState? latest;
+
+  @override
+  Future<StandalonePaperSessionState> resetStandalonePaperSession({
+    required String token,
+    required String sessionId,
+  }) async {
+    resetIds.add(sessionId);
+    return StandalonePaperSessionState.fromJson({
+      'id': sessionId,
+      'paperId': latest!.paperId,
+      'status': 'reset',
+    });
+  }
+
   @override
   Future<void> reinstateStandalonePaper({
     required String token,
@@ -119,7 +136,10 @@ class _PaperApi extends FocusMissionApi {
   Future<StandalonePaperSessionState?> fetchLatestStandalonePaperSession({
     required String token,
     required String paperId,
-  }) async => null;
+  }) async {
+    refreshedIds.add(paperId);
+    return latest;
+  }
 
   @override
   Future<StandalonePaperDraft> publishStandalonePaper({
@@ -171,6 +191,15 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('manage-paper-test-live')));
     await tester.pumpAndSettle();
+    final reset = tester.widget<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, 'Reset session'),
+    );
+    expect(reset.onPressed, isNull);
+    await tester.ensureVisible(find.text('Refresh session'));
+    await tester.tap(find.text('Refresh session'));
+    await tester.pumpAndSettle();
+    expect(api.refreshedIds.last, 'test-live');
+    expect(api.resetIds, isEmpty);
     final button = find.text('Reinstate / resume');
     await tester.ensureVisible(button);
     await tester.tap(button);
@@ -186,4 +215,61 @@ void main() {
       findsOneWidget,
     );
   });
+  for (final kind in ['TEST', 'EXAM']) {
+    testWidgets(
+      '$kind merged actions refresh and reset only the selected sitting',
+      (tester) async {
+        final api = _PaperApi();
+        final paper = api.papers.firstWhere(
+          (p) => p.paperKind == kind && !p.isDraft,
+        );
+        api.papers = [paper];
+        api.latest = StandalonePaperSessionState.fromJson({
+          'id': 'sitting-${paper.id}',
+          'paperId': paper.id,
+          'status': 'submitted',
+          'totalItems': 3,
+          'answeredCount': 3,
+          'resultPackageId': 'saved-result',
+        });
+        await _pump(
+          tester,
+          api,
+          size: kind == 'TEST' ? const Size(1440, 1800) : const Size(420, 900),
+        );
+        final panel = find.byKey(const ValueKey('paper-actions'));
+        for (final label in [
+          'Reinstate / resume',
+          'Refresh session',
+          'Reset session',
+          'Populate essay',
+          'Save unit assignment',
+        ]) {
+          expect(
+            find.descendant(of: panel, matching: find.text(label)),
+            findsOneWidget,
+          );
+        }
+        expect(
+          find.descendant(of: panel, matching: find.text(paper.title)),
+          findsOneWidget,
+        );
+        expect(api.resetIds, isEmpty);
+        final before = api.refreshedIds.length;
+        await tester.ensureVisible(find.text('Refresh session'));
+        await tester.tap(find.text('Refresh session'));
+        await tester.pumpAndSettle();
+        expect(api.refreshedIds.length, before + 1);
+        expect(api.refreshedIds.last, paper.id);
+        await tester.ensureVisible(find.text('Reset session'));
+        await tester.tap(find.text('Reset session'));
+        await tester.pumpAndSettle();
+        expect(api.resetIds, ['sitting-${paper.id}']);
+        expect(api.publishedIds, isEmpty);
+        expect(api.reinstatedIds, isEmpty);
+        expect(find.text('Result saved'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 }

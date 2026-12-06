@@ -62,6 +62,7 @@ class _StandalonePaperLibraryScreenState
   String _paperId = '';
   bool _isLoading = true;
   bool _isAssigning = false;
+  final Map<String, String> _pendingUnitIds = {};
   String? _error;
   String? _unitError;
   int _loadGeneration = 0;
@@ -275,59 +276,14 @@ class _StandalonePaperLibraryScreenState
   }
 
   Future<void> _assignUnit(StandalonePaperDraft paper) async {
-    if (!await _allowChange() || !mounted) return;
-    final units = _unitsBySubject[paper.subject?.id] ?? const [];
-    String selected = units.any((u) => u.id == paper.unitId)
-        ? paper.unitId
-        : '';
-    final next = await showDialog<String>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, update) => AlertDialog(
-          title: const Text('Change this learner’s unit assignment'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('${_student.name} · ${paper.title}'),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: selected,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Assigned unit'),
-                items: [
-                  const DropdownMenuItem(
-                    value: '',
-                    child: Text('Unit not assigned'),
-                  ),
-                  for (final unit in units)
-                    DropdownMenuItem(
-                      value: unit.id,
-                      child: Text(_unitLabel(unit)),
-                    ),
-                ],
-                onChanged: (value) => update(() => selected = value ?? ''),
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Only this learner’s paper assignment changes. Saved answers, marks and attempts are preserved.',
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, selected),
-              child: const Text('Save unit assignment'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (next == null || !mounted || next == paper.unitId) return;
+    final next = _pendingUnitIds[paper.id] ?? paper.unitId;
+    // WHY: Unit metadata changes on this same paper must retain unsaved questions.
+    // The server still validates subject ownership, stale assignments and active sittings.
+    if (_isAssigning ||
+        (_editorKey.currentState?._isWorking ?? true) ||
+        next == paper.unitId) {
+      return;
+    }
     setState(() => _isAssigning = true);
     try {
       final updated = await _api.assignStandalonePaperUnit(
@@ -340,6 +296,7 @@ class _StandalonePaperLibraryScreenState
       if (!mounted) return;
       setState(() {
         _papers = _papers.map((p) => p.id == updated.id ? updated : p).toList();
+        _pendingUnitIds.remove(paper.id);
         if (_unitId.isNotEmpty) _unitId = next.isEmpty ? 'unassigned' : next;
       });
       _remember();
@@ -355,6 +312,95 @@ class _StandalonePaperLibraryScreenState
     } finally {
       if (mounted) setState(() => _isAssigning = false);
     }
+  }
+
+  Widget _buildPaperControls(StandalonePaperDraft paper) {
+    final units =
+        _unitsBySubject[paper.subject?.id] ?? const <ReportUnitOption>[];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(paper.title, style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _InfoPill(label: paper.unitLabel),
+            _InfoPill(label: paper.isDraft ? 'Draft' : 'Published'),
+            _InfoPill(label: '${paper.items.length} questions'),
+            if (paper.subject != null) _InfoPill(label: paper.subject!.name),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            OutlinedButton.icon(
+              key: ValueKey('preview-paper-${paper.id}'),
+              onPressed: () => _showCopy('teacher'),
+              icon: const Icon(Icons.visibility_outlined),
+              label: const Text('View questions'),
+            ),
+            FilledButton.icon(
+              key: ValueKey('manage-paper-${paper.id}'),
+              onPressed: () => _showCopy(paper.isDraft ? 'edit' : 'teacher'),
+              icon: const Icon(Icons.edit_note_rounded),
+              label: const Text('Review paper'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        DropdownButtonFormField<String>(
+          key: ValueKey('paper-assigned-unit-${paper.id}-${paper.unitId}'),
+          initialValue: _pendingUnitIds[paper.id] ?? paper.unitId,
+          isExpanded: true,
+          decoration: InputDecoration(
+            labelText: 'Link to subject unit',
+            helperText:
+                'Choose an existing ${paper.subject?.name ?? "subject"} unit.',
+            helperMaxLines: 3,
+          ),
+          items: [
+            const DropdownMenuItem(value: '', child: Text('Unit not assigned')),
+            if (paper.unitId.isNotEmpty &&
+                !units.any((u) => u.id == paper.unitId))
+              DropdownMenuItem(
+                value: paper.unitId,
+                enabled: false,
+                child: Text(paper.unitLabel),
+              ),
+            for (final unit in units)
+              DropdownMenuItem(value: unit.id, child: Text(_unitLabel(unit))),
+          ],
+          onChanged:
+              _isAssigning ||
+                  _unitError != null ||
+                  (units.isEmpty && paper.unitId.isEmpty)
+              ? null
+              : (value) =>
+                    setState(() => _pendingUnitIds[paper.id] = value ?? ''),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed:
+              _isAssigning ||
+                  _unitError != null ||
+                  (_pendingUnitIds[paper.id] ?? paper.unitId) == paper.unitId
+              ? null
+              : () => _assignUnit(paper),
+          icon: const Icon(Icons.link_rounded),
+          label: Text(
+            _isAssigning ? 'Saving assignment...' : 'Save unit assignment',
+          ),
+        ),
+        Text(
+          'Only this learner’s paper is linked. Saved answers, marks and attempts are preserved.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+    );
   }
 
   String _unitLabel(ReportUnitOption unit) => unit.unitNumber == null
@@ -590,62 +636,6 @@ class _StandalonePaperLibraryScreenState
                   ),
                 )
               else ...[
-                SoftPanel(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        paper.title,
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _InfoPill(label: paper.unitLabel),
-                          _InfoPill(
-                            label: paper.isDraft ? 'Draft' : 'Published',
-                          ),
-                          _InfoPill(label: '${paper.items.length} questions'),
-                          if (paper.subject != null)
-                            _InfoPill(label: paper.subject!.name),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        children: [
-                          OutlinedButton.icon(
-                            key: ValueKey('preview-paper-${paper.id}'),
-                            onPressed: () => _showCopy('teacher'),
-                            icon: const Icon(Icons.visibility_outlined),
-                            label: const Text('View questions'),
-                          ),
-                          FilledButton.icon(
-                            key: ValueKey('manage-paper-${paper.id}'),
-                            onPressed: () =>
-                                _showCopy(paper.isDraft ? 'edit' : 'teacher'),
-                            icon: const Icon(Icons.edit_note_rounded),
-                            label: const Text('Review paper'),
-                          ),
-                          TextButton(
-                            onPressed: _isAssigning || _unitError != null
-                                ? null
-                                : () => _assignUnit(paper),
-                            child: Text(
-                              _isAssigning
-                                  ? 'Saving assignment...'
-                                  : 'Change unit assignment',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
                 if (paper.subject case final subject?)
                   StandalonePaperScreen(
                     key: _editorKey,
@@ -667,6 +657,8 @@ class _StandalonePaperLibraryScreenState
                     onPaperChanged: _paperChanged,
                     onPaperRemoved: _paperRemoved,
                     assignmentLabel: paper.unitLabel,
+                    paperControls: _buildPaperControls(paper),
+                    externalBusy: _isAssigning,
                     questionsKey: _questionsKey,
                     api: _api,
                   )
@@ -763,6 +755,8 @@ class StandalonePaperScreen extends StatefulWidget {
     this.onPaperChanged,
     this.onPaperRemoved,
     this.assignmentLabel,
+    this.paperControls,
+    this.externalBusy = false,
     this.questionsKey,
     this.onReturnToLibrary,
     this.api,
@@ -779,6 +773,8 @@ class StandalonePaperScreen extends StatefulWidget {
   final ValueChanged<StandalonePaperDraft>? onPaperChanged;
   final ValueChanged<String>? onPaperRemoved;
   final String? assignmentLabel;
+  final Widget? paperControls;
+  final bool externalBusy;
   final GlobalKey? questionsKey;
   final VoidCallback? onReturnToLibrary;
   final FocusMissionApi? api;
@@ -849,6 +845,18 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
   });
 
   void _showLibraryCopy(String tab) => setState(() => _reviewTab = tab);
+
+  bool get _isWorking =>
+      widget.externalBusy ||
+      _isLoading ||
+      _isSaving ||
+      _isDeleting ||
+      _isImporting ||
+      _isPublishing ||
+      _isRefreshingSession ||
+      _isReinstating ||
+      _isResettingSession ||
+      _isScoringSession;
 
   Future<bool> _allowLibraryChange() async {
     if (_confirmingClose ||
@@ -1861,7 +1869,7 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Reinstate / resume test'),
+        title: Text('Reinstate / resume ${_paperLabel.toLowerCase()}'),
         content: const Text(
           'Keep this paper available until you unpublish it. Saved answers are kept and timed papers get a fresh timer when the student returns. Completed results stay on record in a previous attempt.',
         ),
@@ -2684,6 +2692,60 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
     );
   }
 
+  Widget _buildPaperActions(bool isBusy, bool isPublished) => AbsorbPointer(
+    // WHY: Session and assignment writes must not race with another paper action.
+    absorbing: isBusy,
+    child: _ActionPanel(
+      header: widget.paperControls,
+      footer: !_isBulkMode && _activePaperId.isNotEmpty
+          ? _buildSessionActions(isBusy, isPublished)
+          : null,
+      paperLabel: _paperLabel,
+      isSaving: _isSaving,
+      isDeleting: _isDeleting,
+      isImporting: _isImporting,
+      pendingImportKind: _pendingImportKind ?? '',
+      isPublishing: _isPublishing,
+      hasSavedDraft: _hasSavedDraft,
+      isPublished: isPublished,
+      onPopulateObjective: () => _pickAndPopulateDraftForKind('OBJECTIVE'),
+      onPopulateTheory: () => _pickAndPopulateDraftForKind('THEORY'),
+      onPopulateEssay: () => _pickAndPopulateDraftForKind('ESSAY'),
+      showSave: widget.onReturnToLibrary == null,
+      onSave: _saveDraft,
+      onPublish: _publishDraft,
+      onUnpublish: _unpublishDraft,
+      onDelete: _deleteDraft,
+      onDownloadTeacher: () => _downloadCopy(includeAnswers: true),
+      onDownloadStudent: () => _downloadCopy(includeAnswers: false),
+    ),
+  );
+
+  Widget _buildSessionActions(bool isBusy, bool isPublished) => Wrap(
+    spacing: 12,
+    runSpacing: 12,
+    children: [
+      FilledButton.icon(
+        onPressed: isBusy || !isPublished ? null : _reinstatePaper,
+        icon: const Icon(Icons.play_arrow_rounded),
+        label: const Text('Reinstate / resume'),
+      ),
+      OutlinedButton.icon(
+        onPressed: isBusy ? null : _refreshLatestSession,
+        icon: const Icon(Icons.refresh_rounded),
+        label: Text(_isRefreshingSession ? 'Refreshing...' : 'Refresh session'),
+      ),
+      OutlinedButton.icon(
+        // WHY: Reset applies only to a saved sitting; viewing a paper never resets it.
+        onPressed: isBusy || _latestSession == null
+            ? null
+            : _resetLatestSession,
+        icon: const Icon(Icons.restart_alt_rounded),
+        label: Text(_isResettingSession ? 'Resetting...' : 'Reset session'),
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) => widget.embedded
       ? _buildWorkspace(context)
@@ -2747,16 +2809,7 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
         ),
       );
     }
-    final isBusy =
-        _isLoading ||
-        _isSaving ||
-        _isDeleting ||
-        _isImporting ||
-        _isPublishing ||
-        _isRefreshingSession ||
-        _isReinstating ||
-        _isResettingSession ||
-        _isScoringSession;
+    final isBusy = _isWorking;
     StandalonePaperDraft? activePaper;
     for (final paper in _papers) {
       if (paper.id == _activePaperId) {
@@ -2919,6 +2972,8 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
             ),
           ),
         if (widget.onReturnToLibrary != null && !_isLoading) ...[
+          _buildPaperActions(isBusy, isPublished),
+          const SizedBox(height: AppSpacing.section),
           _buildPaperItems(
             context,
             isPublished: isPublished,
@@ -2950,26 +3005,9 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
           ),
           const SizedBox(height: AppSpacing.section),
         ],
-        _ActionPanel(
-          paperLabel: _paperLabel,
-          isSaving: _isSaving,
-          isDeleting: _isDeleting,
-          isImporting: _isImporting,
-          pendingImportKind: _pendingImportKind ?? '',
-          isPublishing: _isPublishing,
-          hasSavedDraft: _hasSavedDraft,
-          isPublished: isPublished,
-          onPopulateObjective: () => _pickAndPopulateDraftForKind('OBJECTIVE'),
-          onPopulateTheory: () => _pickAndPopulateDraftForKind('THEORY'),
-          onPopulateEssay: () => _pickAndPopulateDraftForKind('ESSAY'),
-          showSave: widget.onReturnToLibrary == null,
-          onSave: _saveDraft,
-          onPublish: _publishDraft,
-          onUnpublish: _unpublishDraft,
-          onDelete: _deleteDraft,
-          onDownloadTeacher: () => _downloadCopy(includeAnswers: true),
-          onDownloadStudent: () => _downloadCopy(includeAnswers: false),
-        ),
+        if (widget.onReturnToLibrary == null) ...[
+          _buildPaperActions(isBusy, isPublished),
+        ],
         const SizedBox(height: AppSpacing.section),
         if (!_isBulkMode && _activePaperId.trim().isNotEmpty)
           Padding(
@@ -2978,15 +3016,10 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
               paperLabel: _paperLabel,
               sessionTypeLabel: _sessionTypeLabel(_sessionType),
               isPublished: isPublished,
-              isRefreshing: _isRefreshingSession,
-              isResetting: _isResettingSession,
               isSavingReview: _isScoringSession,
               session: latestSession,
               itemEditors: _itemEditors,
               reviewControllers: _theoryReviewControllers,
-              onRefresh: _refreshLatestSession,
-              onReset: _resetLatestSession,
-              onReinstate: isBusy || !isPublished ? null : _reinstatePaper,
               onSaveReview: _scoreLatestSession,
             ),
           ),
@@ -3568,6 +3601,8 @@ class _StandalonePaperItemCard extends StatelessWidget {
 
 class _ActionPanel extends StatelessWidget {
   const _ActionPanel({
+    this.header,
+    this.footer,
     required this.paperLabel,
     required this.isSaving,
     required this.isDeleting,
@@ -3588,6 +3623,8 @@ class _ActionPanel extends StatelessWidget {
     required this.onDownloadStudent,
   });
 
+  final Widget? header;
+  final Widget? footer;
   final String paperLabel;
   final bool isSaving;
   final bool isDeleting;
@@ -3610,81 +3647,99 @@ class _ActionPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SoftPanel(
+      key: const ValueKey('paper-actions'),
       colors: const [Color(0xFFF7FBFF), Color(0xFFE6F3FF)],
-      child: Wrap(
-        spacing: 12,
-        runSpacing: 12,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _ImportActionCard(
-            title: isImporting && pendingImportKind == 'OBJECTIVE'
-                ? 'Importing...'
-                : 'Populate objective',
-            subtitle: 'Append structured A/B/C/D items to this draft.',
-            icon: Icons.quiz_outlined,
-            colors: const [AppPalette.primaryBlue, AppPalette.aqua],
-            active: isImporting && pendingImportKind == 'OBJECTIVE',
-            onTap: isImporting ? null : onPopulateObjective,
-          ),
-          _ImportActionCard(
-            title: isImporting && pendingImportKind == 'THEORY'
-                ? 'Importing...'
-                : 'Populate theory',
-            subtitle: 'Append written theory items to this draft.',
-            icon: Icons.short_text_rounded,
-            colors: const [AppPalette.mint, AppPalette.aqua],
-            active: isImporting && pendingImportKind == 'THEORY',
-            onTap: isImporting ? null : onPopulateTheory,
-          ),
-          _ImportActionCard(
-            title: isImporting && pendingImportKind == 'FILL_GAP'
-                ? 'Importing...'
-                : 'Populate essay',
-            subtitle: 'Append essay/fill-gap items to this draft.',
-            icon: Icons.edit_note_rounded,
-            colors: const [AppPalette.sun, AppPalette.orange],
-            active: isImporting && pendingImportKind == 'FILL_GAP',
-            onTap: isImporting ? null : onPopulateEssay,
-          ),
-          if (showSave)
-            GradientButton(
-              label: isSaving ? 'Saving draft...' : 'Save $paperLabel draft',
-              colors: const [Color(0xFF5BB87D), Color(0xFF3D9970)],
-              onPressed: isSaving ? () {} : onSave,
-            ),
-          if (hasSavedDraft)
-            GradientButton(
-              label: isPublishing
-                  ? (isPublished ? 'Unpublishing...' : 'Publishing...')
-                  : (isPublished
-                        ? 'Unpublish $paperLabel'
-                        : 'Publish $paperLabel'),
-              colors: isPublished
-                  ? const [Color(0xFFE7A34B), Color(0xFFD47C2C)]
-                  : const [Color(0xFF7D8CFF), Color(0xFF5066E4)],
-              onPressed: isPublishing
-                  ? () {}
-                  : (isPublished ? onUnpublish : onPublish),
-            ),
-          OutlinedButton.icon(
-            onPressed: onDownloadTeacher,
-            icon: const Icon(Icons.download_rounded),
-            label: const Text('Teacher copy'),
-          ),
-          OutlinedButton.icon(
-            onPressed: onDownloadStudent,
-            icon: const Icon(Icons.download_rounded),
-            label: const Text('Student copy'),
-          ),
-          if (hasSavedDraft)
-            OutlinedButton.icon(
-              onPressed: isDeleting ? () {} : onDelete,
-              icon: Icon(
-                isDeleting
-                    ? Icons.hourglass_top_rounded
-                    : Icons.delete_outline_rounded,
+          if (header != null) ...[header!, const SizedBox(height: 20)],
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              _ImportActionCard(
+                title: isImporting && pendingImportKind == 'OBJECTIVE'
+                    ? 'Importing...'
+                    : 'Populate objective',
+                subtitle: 'Append structured A/B/C/D items to this draft.',
+                icon: Icons.quiz_outlined,
+                colors: const [AppPalette.primaryBlue, AppPalette.aqua],
+                active: isImporting && pendingImportKind == 'OBJECTIVE',
+                onTap: isImporting ? null : onPopulateObjective,
               ),
-              label: Text(isDeleting ? 'Deleting...' : 'Delete draft'),
+              _ImportActionCard(
+                title: isImporting && pendingImportKind == 'THEORY'
+                    ? 'Importing...'
+                    : 'Populate theory',
+                subtitle: 'Append written theory items to this draft.',
+                icon: Icons.short_text_rounded,
+                colors: const [AppPalette.mint, AppPalette.aqua],
+                active: isImporting && pendingImportKind == 'THEORY',
+                onTap: isImporting ? null : onPopulateTheory,
+              ),
+              _ImportActionCard(
+                title: isImporting && pendingImportKind == 'FILL_GAP'
+                    ? 'Importing...'
+                    : 'Populate essay',
+                subtitle: 'Append essay/fill-gap items to this draft.',
+                icon: Icons.edit_note_rounded,
+                colors: const [AppPalette.sun, AppPalette.orange],
+                active: isImporting && pendingImportKind == 'FILL_GAP',
+                onTap: isImporting ? null : onPopulateEssay,
+              ),
+              if (showSave)
+                GradientButton(
+                  label: isSaving
+                      ? 'Saving draft...'
+                      : 'Save $paperLabel draft',
+                  colors: const [Color(0xFF5BB87D), Color(0xFF3D9970)],
+                  onPressed: isSaving ? () {} : onSave,
+                ),
+              if (hasSavedDraft)
+                GradientButton(
+                  label: isPublishing
+                      ? (isPublished ? 'Unpublishing...' : 'Publishing...')
+                      : (isPublished
+                            ? 'Unpublish $paperLabel'
+                            : 'Publish $paperLabel'),
+                  colors: isPublished
+                      ? const [Color(0xFFE7A34B), Color(0xFFD47C2C)]
+                      : const [Color(0xFF7D8CFF), Color(0xFF5066E4)],
+                  onPressed: isPublishing
+                      ? () {}
+                      : (isPublished ? onUnpublish : onPublish),
+                ),
+              OutlinedButton.icon(
+                onPressed: onDownloadTeacher,
+                icon: const Icon(Icons.download_rounded),
+                label: const Text('Download teacher copy'),
+              ),
+              OutlinedButton.icon(
+                onPressed: onDownloadStudent,
+                icon: const Icon(Icons.download_rounded),
+                label: const Text('Download student copy'),
+              ),
+              if (hasSavedDraft)
+                OutlinedButton.icon(
+                  onPressed: isDeleting ? () {} : onDelete,
+                  icon: Icon(
+                    isDeleting
+                        ? Icons.hourglass_top_rounded
+                        : Icons.delete_outline_rounded,
+                  ),
+                  label: Text(isDeleting ? 'Deleting...' : 'Delete draft'),
+                ),
+            ],
+          ),
+          if (footer != null) ...[
+            const Divider(height: 32),
+            Text(
+              'Session controls',
+              style: Theme.of(context).textTheme.titleMedium,
             ),
+            const SizedBox(height: 12),
+            footer!,
+          ],
         ],
       ),
     );
@@ -3837,30 +3892,20 @@ class _StandaloneSessionPanel extends StatelessWidget {
     required this.paperLabel,
     required this.sessionTypeLabel,
     required this.isPublished,
-    required this.isRefreshing,
-    required this.isResetting,
     required this.isSavingReview,
     required this.session,
     required this.itemEditors,
     required this.reviewControllers,
-    required this.onRefresh,
-    required this.onReset,
-    required this.onReinstate,
     required this.onSaveReview,
   });
 
   final String paperLabel;
   final String sessionTypeLabel;
   final bool isPublished;
-  final bool isRefreshing;
-  final bool isResetting;
   final bool isSavingReview;
   final StandalonePaperSessionState? session;
   final List<_StandalonePaperItemController> itemEditors;
   final Map<int, _TheoryReviewController> reviewControllers;
-  final VoidCallback onRefresh;
-  final VoidCallback onReset;
-  final VoidCallback? onReinstate;
   final VoidCallback onSaveReview;
 
   @override
@@ -3900,12 +3945,6 @@ class _StandaloneSessionPanel extends StatelessWidget {
             children: [
               _InfoPill(label: isPublished ? 'Published' : 'Draft only'),
               _InfoPill(label: sessionTypeLabel),
-              const SizedBox(height: AppSpacing.item),
-              FilledButton.icon(
-                onPressed: onReinstate,
-                icon: const Icon(Icons.play_arrow_rounded),
-                label: const Text('Reinstate / resume'),
-              ),
               if (latestSession != null) ...[
                 _InfoPill(
                   label: 'Status: ${_sessionStatusLabel(latestSession.status)}',
@@ -3927,25 +3966,6 @@ class _StandaloneSessionPanel extends StatelessWidget {
             ],
           ),
           if (latestSession != null) ...[
-            const SizedBox(height: AppSpacing.item),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: isRefreshing ? () {} : onRefresh,
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: Text(
-                    isRefreshing ? 'Refreshing...' : 'Refresh session',
-                  ),
-                ),
-                OutlinedButton.icon(
-                  onPressed: isResetting ? () {} : onReset,
-                  icon: const Icon(Icons.restart_alt_rounded),
-                  label: Text(isResetting ? 'Resetting...' : 'Reset sitting'),
-                ),
-              ],
-            ),
             const SizedBox(height: AppSpacing.item),
             Container(
               width: double.infinity,

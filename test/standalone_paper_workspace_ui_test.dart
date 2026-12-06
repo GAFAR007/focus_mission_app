@@ -528,6 +528,20 @@ void main() {
           tester,
           'library-${size.width.toInt()}-${brightness.name}',
         );
+        if (_captureDir.isNotEmpty) {
+          await tester.ensureVisible(find.text('Link to subject unit'));
+          await tester.pumpAndSettle();
+          await _capture(
+            tester,
+            'unit-link-${size.width.toInt()}-${brightness.name}',
+          );
+          await tester.ensureVisible(find.text('Session controls'));
+          await tester.pumpAndSettle();
+          await _capture(
+            tester,
+            'merged-actions-${size.width.toInt()}-${brightness.name}',
+          );
+        }
         await _tap(tester, 'Exams');
         await tester.scrollUntilVisible(
           find.byKey(const ValueKey('manage-paper-EXAM')).hitTestable(),

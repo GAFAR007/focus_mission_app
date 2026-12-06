@@ -487,20 +487,23 @@ void main() {
       expect(find.textContaining('No Tests or Exams match'), findsOneWidget);
       expect(find.byType(StandalonePaperScreen), findsNothing);
       await _pick(tester, 'paper-unit-', 'Unit not assigned');
-      await _tapText(tester, 'Change unit assignment');
-      final dialog = find.byType(AlertDialog);
-      await tester.tap(
-        find.descendant(
-          of: dialog,
-          matching: find.byType(DropdownButtonFormField<String>),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Unit 11 – business online').last);
-      await tester.pumpAndSettle();
+      // WHY: Unit choices are the selected paper's actual subject units, and
+      // picking one is pending until the teacher explicitly saves the link.
+      final prompt = find.widgetWithText(TextFormField, 'Prompt');
+      await tester.ensureVisible(prompt);
+      await tester.enterText(prompt, 'My unsaved question stays here');
+      await _pick(tester, 'paper-assigned-unit-', 'Unit 11 – business online');
       expect(api.assignments, isEmpty);
       await _tapText(tester, 'Save unit assignment');
       expect(api.assignments, ['learner:test-draft:business-11:']);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(
+        tester
+            .widget<TextFormField>(find.widgetWithText(TextFormField, 'Prompt'))
+            .controller!
+            .text,
+        'My unsaved question stays here',
+      );
       expect(api.papers[1].unitId, 'business-11');
       expect(api.papers[2].unitId, '');
       expect(api.updatedIds, isEmpty);
