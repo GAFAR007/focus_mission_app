@@ -1,6 +1,29 @@
 {
-  "version": "2.19.3",
+  "version": "2.20.0",
   "releases": [
+    {
+      "version": "2.20.0",
+      "previousVersion": "2.19.3",
+      "releasedAt": "2026-12-06T01:46:06.569Z",
+      "title": "Clearer learning workspaces and reliable retry records",
+      "changes": {
+        "new": [
+          "Switch the learning workspace between light mode and a mixed dark mode with light reading cards."
+        ],
+        "improved": [
+          "Updated Q5, Q8, assessment, Theory and Essay screens with clearer progress, consistent typography and warm yellow learning guidance.",
+          "Teacher draft review now provides a full-page editor with question navigation while preserving unsaved edits and existing controls."
+        ],
+        "fixed": [
+          "Objective marks are calculated from saved answers on the server. Unsuccessful attempts are recorded without awarding XP or completing the mission.",
+          "Assessment feedback stays neutral until the full attempt is submitted."
+        ]
+      },
+      "source": {
+        "frontend": "5e54bf60fdb6c229d7b2c24b3248543c7e82a1c3",
+        "backend": "a88a21df3456a3748f5e5ac0c306d6d741c9554b"
+      }
+    },
     {
       "version": "2.19.3",
       "previousVersion": "2.19.2",
