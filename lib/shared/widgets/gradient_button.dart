@@ -13,6 +13,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/constants/app_spacing.dart';
+import '../../core/theme/app_theme.dart';
 
 class GradientButton extends StatelessWidget {
   const GradientButton({
@@ -28,6 +29,31 @@ class GradientButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (Theme.of(context).extension<LearningWorkspaceStyle>() != null) {
+      final waiting = colors.first == const Color(0xFFD7DDEA);
+      return FilledButton(
+        style: FilledButton.styleFrom(
+          backgroundColor: waiting
+              ? const Color(0xFFAAC2DE)
+              : LearningColors.primary(context),
+          foregroundColor: waiting && LearningColors.isDark(context)
+              ? LearningColors.ink(context)
+              : Colors.white,
+          minimumSize: const Size(44, 48),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          textStyle: const TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        onPressed: onPressed,
+        child: Text(label),
+      );
+    }
     return Material(
       color: Colors.transparent,
       child: InkWell(

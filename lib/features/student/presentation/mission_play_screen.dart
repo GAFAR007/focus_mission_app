@@ -21,6 +21,7 @@ import 'package:flutter/services.dart';
 
 import '../../../core/constants/app_palette.dart';
 import '../../../core/constants/app_spacing.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/focus_mission_api.dart';
 import '../../../core/utils/youtube_video.dart';
 import '../../../shared/models/focus_mission_models.dart';
@@ -64,13 +65,6 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
   static const int _objectiveMissionXpReward = 30;
   static const int _assessmentMissionXpReward = 50;
   static const int _essayMissionXpReward = 20;
-  static const Map<int, int> _requiredCorrectByTotal = {
-    5: 4,
-    8: 6,
-    10: 7,
-    15: 11,
-    20: 14,
-  };
   final TextEditingController _essaySubmissionController =
       TextEditingController();
 
@@ -86,6 +80,8 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
   bool _showQuestionStage = true;
   bool _showTheorySource = false;
   bool _isSubmitting = false;
+  bool _isRecordingRetry = false;
+  bool _retryRecorded = false;
   bool _isDraftLoading = false;
   _WorkDraftSaveStatus _workDraftSaveStatus = _WorkDraftSaveStatus.idle;
   final Map<int, Timer> _theoryDraftSaveTimers = <int, Timer>{};
@@ -271,13 +267,6 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
         .length;
   }
 
-  int _minimumCorrectForSubmit(int totalCount) {
-    if (totalCount <= 0) {
-      return 0;
-    }
-    return _requiredCorrectByTotal[totalCount] ?? 0;
-  }
-
   bool _isWordChar(String char) {
     return RegExp(r'[A-Za-z0-9]').hasMatch(char);
   }
@@ -417,23 +406,31 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      LearningWorkspace(child: Builder(builder: _buildWorkspace));
+
+  Widget _buildWorkspace(BuildContext context) {
     if (_isDraftLoading) {
       return const FocusScaffold(
         child: Center(child: CircularProgressIndicator()),
       );
     }
     return FocusScaffold(
-      child: SafeArea(
-        child: _completedResult != null
-            ? _buildSummary(context)
-            : _assessmentRetryState != null
-            ? _buildAssessmentRetrySummary(context)
-            : _isEssayBuilderMission
-            ? _buildEssayBuilder(context)
-            : _isTheoryMission
-            ? _buildTheoryMission(context)
-            : _buildQuiz(context),
+      onBack: () => Navigator.of(context).pop(),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1512),
+          child: _completedResult != null
+              ? _buildSummary(context)
+              : _assessmentRetryState != null
+              ? _buildAssessmentRetrySummary(context)
+              : _isEssayBuilderMission
+              ? _buildEssayBuilder(context)
+              : _isTheoryMission
+              ? _buildTheoryMission(context)
+              : _buildQuiz(context),
+        ),
       ),
     );
   }
@@ -625,11 +622,160 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
     }
   }
 
+  String get _referenceActivityLabel {
+    if (_isEssayBuilderMission) return 'Essay Builder';
+    if (_isTheoryMission) return 'Theory';
+    if (_mission.questions.length == 5) return 'Q5 Daily';
+    if (_mission.questions.length == 8) return 'Q8 Revision';
+    final sequence = _mission.assessmentSequenceByTaskCode.values.toSet().join(
+      ' / ',
+    );
+    return sequence.isEmpty
+        ? (_mission.questions.length == 10
+              ? 'Assessment'
+              : _mission.displayTitle)
+        : 'Assessment $sequence';
+  }
+
+  String get _referenceObjective =>
+      '${_mission.taskCodes.isEmpty ? '' : '${_mission.taskCodes.join(' · ')} · '}${_mission.displayTitle}';
+
+  Widget _buildReferenceQuestionProgress(BuildContext context) => SoftPanel(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.article_outlined, color: Color(0xFF3B8ED8)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Question progress',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'Complete each question in order. Your current question is highlighted.',
+          style: Theme.of(
+            context,
+          ).textTheme.bodySmall?.copyWith(color: LearningColors.muted(context)),
+        ),
+        const SizedBox(height: 14),
+        ...List.generate(_mission.questions.length, (index) {
+          final complete = _isTheoryMission
+              ? _theorySubmittedAnswers.containsKey(index)
+              : _usesAssessmentRetryFlow
+              ? _selectedOptions.containsKey(index)
+              : _answers.containsKey(index);
+          final active = index == _currentIndex;
+          return Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: active
+                  ? const Color(0xFFE7F3FF)
+                  : LearningColors.surface(context),
+              border: Border.all(
+                color: active
+                    ? const Color(0xFF6BB3FF)
+                    : LearningColors.border(context),
+              ),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE7F5FF),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Text(
+                    '${index + 1}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _mission.questions[index].prompt,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: LearningColors.ink(context),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        complete ? 'Completed' : 'Not completed',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: LearningColors.muted(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  complete ? Icons.check_circle_outline : Icons.circle_outlined,
+                  size: 14,
+                  color: LearningColors.muted(context),
+                ),
+              ],
+            ),
+          );
+        }),
+        const Divider(height: 28),
+        if (!_isTheoryMission && _mission.questions.isNotEmpty) ...[
+          _CoachBanner(
+            key: const ValueKey('learning-coach'),
+            message: _buildCoachMessage(
+              question: _mission.questions[_currentIndex],
+              answerLocked: _usesAssessmentRetryFlow
+                  ? _selectedOptions.containsKey(_currentIndex)
+                  : _answers.containsKey(_currentIndex),
+              selectedIndex: _selectedOptions[_currentIndex],
+            ),
+            // WHY: Assessment feedback stays neutral until the complete attempt
+            // is marked, without revealing whether a selected answer is correct.
+            positive:
+                !_usesAssessmentRetryFlow &&
+                _answers.containsKey(_currentIndex),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (_mission.teacherNote.trim().isNotEmpty)
+          Text(
+            _mission.teacherNote,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: LearningColors.muted(context),
+            ),
+          ),
+      ],
+    ),
+  );
+
   Widget _buildQuiz(BuildContext context) {
     if (_mission.questions.isEmpty) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.screen),
+          padding: EdgeInsets.all(
+            MediaQuery.sizeOf(context).width < 700 ? 12 : 60,
+          ),
           child: SoftPanel(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -668,258 +814,193 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
         selectedIndex != null &&
         selectedIndex != question.correctIndex;
     final learnStageOnly = _isLearnStage(question);
-    final progress = _progressFor(question);
-    final coachMessage = _buildCoachMessage(
-      question: question,
-      answerLocked: answerLocked,
-      selectedIndex: selectedIndex,
-    );
 
     return Stack(
       children: [
         SingleChildScrollView(
-          padding: const EdgeInsets.all(AppSpacing.screen),
+          padding: EdgeInsets.all(
+            MediaQuery.sizeOf(context).width < 700 ? 12 : 60,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  _RoundButton(
-                    icon: Icons.arrow_back_ios_new_rounded,
-                    onTap: () => Navigator.of(context).pop(),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Text(
-                      _mission.displayTitle,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  _TagPill(
-                    label: _mission.source == 'groq'
-                        ? 'AI mission'
-                        : 'Practice',
-                  ),
+              LearningPageHeading(
+                title: _referenceActivityLabel,
+                subtitle: _usesAssessmentRetryFlow
+                    ? 'Complete every question, then review your assessment result.'
+                    : 'Quick questions with familiar Learn First guidance and feedback.',
+                objective: _referenceObjective,
+              ),
+              LearningActivityStrip(
+                label: _referenceActivityLabel,
+                details: [
+                  _mission.subject?.name ?? '',
+                  _mission.taskCodes.join(' · '),
+                  _mission.sessionType.toUpperCase(),
                 ],
-              ),
-              const SizedBox(height: AppSpacing.section),
-              SoftPanel(
-                colors: const [Color(0xFFFFF9EE), Color(0xFFFFEED8)],
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Do you want to start a daily mission instead?',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: AppPalette.navy,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    TextButton(
-                      onPressed: _promptStartDailyMission,
-                      child: const Text('Start Daily Mission'),
-                    ),
-                  ],
+                trailing: TextButton(
+                  onPressed: _promptStartDailyMission,
+                  child: const Text('Start Daily Mission'),
                 ),
               ),
-              const SizedBox(height: AppSpacing.item),
-              SoftPanel(
-                colors: const [Color(0xFFF6FCFF), Color(0xFFE4F3FF)],
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [
-                        _StatPill(
-                          label: learnStageOnly
-                              ? 'Learn ${_currentIndex + 1} of ${_mission.questions.length}'
-                              : 'Question ${_currentIndex + 1} of ${_mission.questions.length}',
-                        ),
-                        _StatPill(label: _mission.subject?.name ?? 'Mission'),
-                        _StatPill(label: _mission.sessionType.toUpperCase()),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.item),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
-                      child: Stack(
-                        children: [
-                          Container(
-                            height: 12,
-                            width: double.infinity,
-                            color: Colors.white.withValues(alpha: 0.72),
-                          ),
-                          AnimatedFractionallySizedBox(
-                            duration: const Duration(milliseconds: 420),
-                            curve: Curves.easeOutCubic,
-                            widthFactor: progress,
-                            child: Container(
-                              height: 12,
-                              decoration: const BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: AppPalette.progressGradient,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (_mission.teacherNote.isNotEmpty) ...[
-                      const SizedBox(height: AppSpacing.item),
-                      Text(
-                        _mission.teacherNote,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: AppPalette.textMuted,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: AppSpacing.item),
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 320),
-                      switchInCurve: Curves.easeOutBack,
-                      switchOutCurve: Curves.easeInCubic,
-                      child: _CoachBanner(
-                        key: ValueKey<String>(
-                          'coach_${_currentIndex}_$coachMessage',
-                        ),
-                        message: coachMessage,
-                        positive: selectedIndex == question.correctIndex,
-                      ),
-                    ),
-                  ],
-                ),
+              LearningProgressStrip(
+                label: _referenceActivityLabel,
+                completed: _usesAssessmentRetryFlow
+                    ? _selectedOptions.length
+                    : _answers.length,
+                total: _mission.questions.length,
+                current: _currentIndex,
               ),
-              const SizedBox(height: AppSpacing.section),
-              SoftPanel(
-                colors: const [Color(0xFFFFFEFB), Color(0xFFFFF2D8)],
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              LearningSplitView(
+                main: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (learnStageOnly) ...[
+                    if (question.learningText.trim().isNotEmpty) ...[
                       _LearningSequence(
                         question: question,
                         questionIndex: _currentIndex + 1,
                         showVideo: _allowsLearningVideoSupport,
                       ),
-                      const SizedBox(height: AppSpacing.section),
-                      SoftPanel(
-                        colors: const [Color(0xFFF8FCFF), Color(0xFFEAF6FF)],
-                        child: Text(
-                          'Read the learning note first, then tap continue to unlock the question.',
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(color: AppPalette.textMuted),
-                        ),
-                      ),
-                    ] else ...[
-                      if (question.learningText.isNotEmpty) ...[
-                        _LearningSequence(
-                          question: question,
-                          questionIndex: _currentIndex + 1,
-                          showVideo: _allowsLearningVideoSupport,
-                        ),
-                        const SizedBox(height: AppSpacing.section),
-                      ],
-                      QuestionPicture(
-                        dataUrl: question.imageDataUrl,
-                        description: question.imageDescription,
-                      ),
-                      Text(
-                        question.prompt,
-                        style: Theme.of(context).textTheme.headlineSmall,
-                      ),
-                      if (question.allowStudentUpload) ...[
-                        const SizedBox(height: AppSpacing.item),
-                        QuestionEvidencePanel(
-                          api: _api,
-                          token: widget.session.token,
-                          missionId: _mission.id,
-                          questionIndex: _currentIndex,
-                          questionId: question.id,
-                          asTeacher: false,
-                          allowUpload: !_isSubmitting,
-                          title: 'Upload supporting file',
-                        ),
-                      ],
-                      const SizedBox(height: AppSpacing.section),
-                      ...List.generate(
-                        question.options.length,
-                        (index) => Padding(
-                          padding: const EdgeInsets.only(
-                            bottom: AppSpacing.compact,
-                          ),
-                          child: _AnswerOptionCard(
-                            label: question.options[index],
-                            isSelected: selectedIndex == index,
-                            isCorrect: question.correctIndex == index,
-                            answerLocked: answerLocked || wrongSelectionLocked,
-                            onTap: answerLocked || wrongSelectionLocked
-                                ? null
-                                : () => _pickAnswer(index),
-                          ),
-                        ),
-                      ),
-                      if (selectedIndex != null) ...[
-                        const SizedBox(height: AppSpacing.item),
-                        _FeedbackPanel(
-                          isCorrect: selectedIndex == question.correctIndex,
-                          explanation: question.explanation,
-                          answerText: question.options[question.correctIndex],
-                          assessmentFlow: _usesAssessmentRetryFlow,
-                        ),
-                        if (_allowsLearningVideoSupport &&
-                            LearningVideoPlacements.normalize(
-                                  question.learningVideoPlacement,
-                                ) ==
-                                LearningVideoPlacements.afterExplanation &&
-                            parseYouTubeVideoUrl(question.learningVideoUrl) !=
-                                null) ...[
-                          const SizedBox(height: AppSpacing.item),
-                          LearningVideoCard(
-                            url: question.learningVideoUrl,
-                            placement: question.learningVideoPlacement,
-                            showStudentGuidance: true,
-                          ),
-                        ],
-                      ],
+                      const SizedBox(height: 16),
                     ],
+                    SoftPanel(
+                      colors: [LearningColors.cream(context)],
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (learnStageOnly) ...[
+                            SoftPanel(
+                              colors: const [
+                                Color(0xFFF8FCFF),
+                                Color(0xFFEAF6FF),
+                              ],
+                              child: Text(
+                                'Read the learning note first, then tap continue to unlock the question.',
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(
+                                      color: LearningColors.muted(context),
+                                    ),
+                              ),
+                            ),
+                          ] else ...[
+                            Text(
+                              'Question ${_currentIndex + 1} of ${_mission.questions.length}',
+                              style: Theme.of(context).textTheme.labelLarge
+                                  ?.copyWith(
+                                    color: LearningColors.ink(context),
+                                  ),
+                            ),
+                            const SizedBox(height: 14),
+                            QuestionPicture(
+                              dataUrl: question.imageDataUrl,
+                              description: question.imageDescription,
+                            ),
+                            Text(
+                              question.prompt,
+                              style: Theme.of(context).textTheme.headlineSmall
+                                  ?.copyWith(fontWeight: FontWeight.w800),
+                            ),
+                            if (question.allowStudentUpload) ...[
+                              const SizedBox(height: AppSpacing.item),
+                              QuestionEvidencePanel(
+                                api: _api,
+                                token: widget.session.token,
+                                missionId: _mission.id,
+                                questionIndex: _currentIndex,
+                                questionId: question.id,
+                                asTeacher: false,
+                                allowUpload: !_isSubmitting,
+                                title: 'Upload supporting file',
+                              ),
+                            ],
+                            const SizedBox(height: AppSpacing.section),
+                            ...List.generate(
+                              question.options.length,
+                              (index) => Padding(
+                                padding: const EdgeInsets.only(
+                                  bottom: AppSpacing.compact,
+                                ),
+                                child: _AnswerOptionCard(
+                                  label: question.options[index],
+                                  optionLabel: String.fromCharCode(65 + index),
+                                  revealResult: !_usesAssessmentRetryFlow,
+                                  isSelected: selectedIndex == index,
+                                  isCorrect: question.correctIndex == index,
+                                  answerLocked:
+                                      answerLocked || wrongSelectionLocked,
+                                  onTap: answerLocked || wrongSelectionLocked
+                                      ? null
+                                      : () => _pickAnswer(index),
+                                ),
+                              ),
+                            ),
+                            if (selectedIndex != null) ...[
+                              const SizedBox(height: AppSpacing.item),
+                              _FeedbackPanel(
+                                isCorrect:
+                                    selectedIndex == question.correctIndex,
+                                explanation: question.explanation,
+                                answerText:
+                                    question.options[question.correctIndex],
+                                assessmentFlow: _usesAssessmentRetryFlow,
+                              ),
+                              if (_allowsLearningVideoSupport &&
+                                  LearningVideoPlacements.normalize(
+                                        question.learningVideoPlacement,
+                                      ) ==
+                                      LearningVideoPlacements
+                                          .afterExplanation &&
+                                  parseYouTubeVideoUrl(
+                                        question.learningVideoUrl,
+                                      ) !=
+                                      null) ...[
+                                const SizedBox(height: AppSpacing.item),
+                                LearningVideoCard(
+                                  url: question.learningVideoUrl,
+                                  placement: question.learningVideoPlacement,
+                                  showStudentGuidance: true,
+                                ),
+                              ],
+                            ],
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (_errorMessage != null) ...[
+                      const SizedBox(height: AppSpacing.item),
+                      SoftPanel(
+                        colors: const [Color(0xFFFFF4F4), Color(0xFFFFE0E0)],
+                        child: Text(
+                          _errorMessage!,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ),
+                    ],
+                    AnimatedSlide(
+                      duration: const Duration(milliseconds: 260),
+                      curve: Curves.easeOutBack,
+                      offset: _showXpPulse ? Offset.zero : const Offset(0, 0.2),
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 240),
+                        opacity: _showXpPulse ? 1 : 0,
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: AppSpacing.item),
+                          child: _XpPulsePill(
+                            label: _objectiveXpPulseLabel(),
+                            positive: _xpPulsePositive,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.section),
+                    GradientButton(
+                      label: _buttonLabel(answerLocked),
+                      colors: _buttonColors(answerLocked),
+                      onPressed: _buttonAction(answerLocked),
+                    ),
                   ],
                 ),
-              ),
-              if (_errorMessage != null) ...[
-                const SizedBox(height: AppSpacing.item),
-                SoftPanel(
-                  colors: const [Color(0xFFFFF4F4), Color(0xFFFFE0E0)],
-                  child: Text(
-                    _errorMessage!,
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                ),
-              ],
-              AnimatedSlide(
-                duration: const Duration(milliseconds: 260),
-                curve: Curves.easeOutBack,
-                offset: _showXpPulse ? Offset.zero : const Offset(0, 0.2),
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 240),
-                  opacity: _showXpPulse ? 1 : 0,
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: AppSpacing.item),
-                    child: _XpPulsePill(
-                      label: _objectiveXpPulseLabel(),
-                      positive: _xpPulsePositive,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.section),
-              GradientButton(
-                label: _buttonLabel(answerLocked),
-                colors: _buttonColors(answerLocked),
-                onPressed: _buttonAction(answerLocked),
+                aside: _buildReferenceQuestionProgress(context),
               ),
             ],
           ),
@@ -953,7 +1034,9 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
     if (_mission.questions.isEmpty) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.screen),
+          padding: EdgeInsets.all(
+            MediaQuery.sizeOf(context).width < 700 ? 12 : 60,
+          ),
           child: SoftPanel(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -978,7 +1061,6 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
     final question = _mission.questions[_currentIndex];
     final answerLocked = _theorySubmittedAnswers.containsKey(_currentIndex);
     final learnStageOnly = _isLearnStage(question);
-    final progress = _progressFor(question);
     final controller = _theoryAnswerControllerFor(_currentIndex);
     final currentAnswer = answerLocked
         ? (_theorySubmittedAnswers[_currentIndex] ?? '')
@@ -994,406 +1076,385 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
     return Stack(
       children: [
         SingleChildScrollView(
-          padding: const EdgeInsets.all(AppSpacing.screen),
+          padding: EdgeInsets.all(
+            MediaQuery.sizeOf(context).width < 700 ? 12 : 60,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  _RoundButton(
-                    icon: Icons.arrow_back_ios_new_rounded,
-                    onTap: () => Navigator.of(context).pop(),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Text(
-                      _mission.displayTitle,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  const _TagPill(label: 'Theory'),
+              LearningPageHeading(
+                title: 'Theory',
+                subtitle:
+                    'Explain what you understand in your own words and save your draft.',
+                objective: _referenceObjective,
+              ),
+              LearningActivityStrip(
+                label: 'Theory',
+                details: [
+                  _mission.subject?.name ?? '',
+                  _mission.taskCodes.join(' · '),
+                  _mission.sessionType.toUpperCase(),
                 ],
               ),
-              const SizedBox(height: AppSpacing.section),
-              SoftPanel(
-                colors: const [Color(0xFFF6FCFF), Color(0xFFE4F3FF)],
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              LearningProgressStrip(
+                label: 'Theory',
+                completed: _theoryAnsweredCount,
+                total: _mission.questions.length,
+                current: _currentIndex,
+              ),
+              LearningSplitView(
+                main: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [
-                        _StatPill(
-                          label: learnStageOnly
-                              ? 'Learn ${_currentIndex + 1} of ${_mission.questions.length}'
-                              : 'Theory ${_currentIndex + 1} of ${_mission.questions.length}',
-                        ),
-                        _StatPill(label: _mission.subject?.name ?? 'Mission'),
-                        _StatPill(label: '$_theoryAnsweredCount submitted'),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.item),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
-                      child: Stack(
+                    SoftPanel(
+                      colors: const [Color(0xFFFFFCF5), Color(0xFFF4EEDF)],
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Container(
-                            height: 12,
-                            width: double.infinity,
-                            color: Colors.white.withValues(alpha: 0.72),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  hasSourceText
+                                      ? 'Uploaded lesson text'
+                                      : 'Lesson source',
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: hasSourceText
+                                    ? () {
+                                        setState(() {
+                                          _showTheorySource =
+                                              !_showTheorySource;
+                                        });
+                                      }
+                                    : null,
+                                icon: Icon(
+                                  showSourceBody
+                                      ? Icons.visibility_off_rounded
+                                      : Icons.visibility_rounded,
+                                ),
+                                label: Text(showSourceBody ? 'Hide' : 'Open'),
+                              ),
+                            ],
                           ),
-                          AnimatedFractionallySizedBox(
-                            duration: const Duration(milliseconds: 420),
-                            curve: Curves.easeOutCubic,
-                            widthFactor: progress,
-                            child: Container(
-                              height: 12,
-                              decoration: const BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: AppPalette.progressGradient,
+                          const SizedBox(height: 4),
+                          Text(
+                            _mission.sourceFileName.trim().isNotEmpty
+                                ? _mission.sourceFileName
+                                : 'The teacher uploaded lesson text for this theory mission.',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: const Color(0xFF6E728C)),
+                          ),
+                          if (showSourceBody) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(AppSpacing.item),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFFCF7),
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(
+                                  color: const Color(0xFFE4D8BE),
+                                ),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x14B8A98A),
+                                    blurRadius: 20,
+                                    offset: Offset(0, 8),
+                                  ),
+                                ],
+                              ),
+                              child: DefaultTextStyle.merge(
+                                style: const TextStyle(
+                                  color: Color(0xFF33415C),
+                                ),
+                                child: _TheorySourcePreview(
+                                  sections: theorySourceSections,
                                 ),
                               ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ),
-                    if (_mission.teacherNote.isNotEmpty) ...[
-                      const SizedBox(height: AppSpacing.item),
-                      Text(
-                        _mission.teacherNote,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: AppPalette.textMuted,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.item),
-              SoftPanel(
-                colors: const [Color(0xFFFFFCF5), Color(0xFFF4EEDF)],
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            hasSourceText
-                                ? 'Uploaded lesson text'
-                                : 'Lesson source',
-                            style: Theme.of(context).textTheme.titleSmall,
-                          ),
-                        ),
-                        TextButton.icon(
-                          onPressed: hasSourceText
-                              ? () {
+                    const SizedBox(height: AppSpacing.section),
+                    SoftPanel(
+                      colors: [LearningColors.surface(context)],
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (learnStageOnly) ...[
+                            _LearningSequence(
+                              question: question,
+                              questionIndex: _currentIndex + 1,
+                              showVideo: _allowsLearningVideoSupport,
+                            ),
+                            const SizedBox(height: AppSpacing.section),
+                            SoftPanel(
+                              colors: const [
+                                Color(0xFFF8FCFF),
+                                Color(0xFFEAF6FF),
+                              ],
+                              child: Text(
+                                'Read the Learn First guidance, then continue to the writing question.',
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(
+                                      color: LearningColors.muted(context),
+                                    ),
+                              ),
+                            ),
+                          ] else ...[
+                            if (question.learningText.trim().isNotEmpty) ...[
+                              _LearningSequence(
+                                question: question,
+                                questionIndex: _currentIndex + 1,
+                                showVideo: _allowsLearningVideoSupport,
+                              ),
+                              const SizedBox(height: AppSpacing.section),
+                            ],
+                            QuestionPicture(
+                              dataUrl: question.imageDataUrl,
+                              description: question.imageDescription,
+                            ),
+                            Text(
+                              question.prompt,
+                              style: Theme.of(context).textTheme.headlineSmall
+                                  ?.copyWith(fontWeight: FontWeight.w800),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'Write at least $minimumWords words for this answer.',
+                              style: Theme.of(context).textTheme.bodyMedium
+                                  ?.copyWith(
+                                    color: LearningColors.muted(context),
+                                  ),
+                            ),
+                            const SizedBox(height: AppSpacing.item),
+                            Shortcuts(
+                              shortcuts: const <ShortcutActivator, Intent>{
+                                SingleActivator(
+                                  LogicalKeyboardKey.keyV,
+                                  control: true,
+                                ): DoNothingAndStopPropagationIntent(),
+                                SingleActivator(
+                                  LogicalKeyboardKey.keyV,
+                                  meta: true,
+                                ): DoNothingAndStopPropagationIntent(),
+                                SingleActivator(
+                                  LogicalKeyboardKey.insert,
+                                  shift: true,
+                                ): DoNothingAndStopPropagationIntent(),
+                              },
+                              child: TextField(
+                                controller: controller,
+                                minLines: 5,
+                                maxLines: 8,
+                                enabled: !_isSubmitting,
+                                enableInteractiveSelection: false,
+                                onChanged: (value) {
                                   setState(() {
-                                    _showTheorySource = !_showTheorySource;
+                                    _errorMessage = null;
+                                    if (value.trim().isEmpty) {
+                                      _theorySubmittedAnswers.remove(
+                                        _currentIndex,
+                                      );
+                                    } else {
+                                      _theorySubmittedAnswers[_currentIndex] =
+                                          value;
+                                    }
+                                    _workDraftSaveStatus =
+                                        _WorkDraftSaveStatus.saving;
                                   });
-                                }
-                              : null,
-                          icon: Icon(
-                            showSourceBody
-                                ? Icons.visibility_off_rounded
-                                : Icons.visibility_rounded,
-                          ),
-                          label: Text(showSourceBody ? 'Hide' : 'Open'),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _mission.sourceFileName.trim().isNotEmpty
-                          ? _mission.sourceFileName
-                          : 'The teacher uploaded lesson text for this theory mission.',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: const Color(0xFF6E728C),
-                      ),
-                    ),
-                    if (showSourceBody) ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(AppSpacing.item),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFFCF7),
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: const Color(0xFFE4D8BE)),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x14B8A98A),
-                              blurRadius: 20,
-                              offset: Offset(0, 8),
+                                  // WHY: Debounce avoids one network request per
+                                  // keystroke while still protecting written work.
+                                  _scheduleTheoryDraftSave(_currentIndex);
+                                },
+                                decoration: InputDecoration(
+                                  hintText:
+                                      'Write your answer here using the lesson text and Learn First notes.',
+                                  filled: true,
+                                  fillColor: LearningColors.surface(context),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(20),
+                                    borderSide: const BorderSide(
+                                      color: Color(0xFFD7E2F3),
+                                    ),
+                                  ),
+                                  focusedBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(20),
+                                    borderSide: const BorderSide(
+                                      color: AppPalette.primaryBlue,
+                                      width: 1.4,
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Words: $wordCount / $minimumWords',
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    color: wordCount >= minimumWords
+                                        ? AppPalette.aqua
+                                        : AppPalette.orange,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                            ),
+                            if (_workDraftStatusLabel.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                _workDraftStatusLabel,
+                                key: const Key('theory_draft_save_status'),
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color:
+                                          _workDraftSaveStatus ==
+                                              _WorkDraftSaveStatus.error
+                                          ? AppPalette.orange
+                                          : LearningColors.muted(context),
+                                    ),
+                              ),
+                            ],
+                            if (question.allowStudentUpload) ...[
+                              const SizedBox(height: AppSpacing.item),
+                              QuestionEvidencePanel(
+                                api: _api,
+                                token: widget.session.token,
+                                missionId: _mission.id,
+                                questionIndex: _currentIndex,
+                                questionId: question.id,
+                                asTeacher: false,
+                                allowUpload: !_isSubmitting,
+                                title: 'Upload supporting file',
+                              ),
+                            ],
+                            QuestionReferencePanel(
+                              api: _api,
+                              token: widget.session.token,
+                              missionId: _mission.id,
+                              questionIndex: _currentIndex,
+                              actorId: widget.session.user.id,
+                              allowEdit: !_isSubmitting,
+                            ),
+                            const SizedBox(height: AppSpacing.item),
+                            GradientButton(
+                              label: 'Save Answer',
+                              colors: AppPalette.teacherGradient,
+                              onPressed: _isSubmitting
+                                  ? () {}
+                                  : _submitTheoryAnswer,
+                            ),
+                            if (answerLocked &&
+                                LearningVideoPlacements.normalize(
+                                      question.learningVideoPlacement,
+                                    ) ==
+                                    LearningVideoPlacements.afterExplanation &&
+                                parseYouTubeVideoUrl(
+                                      question.learningVideoUrl,
+                                    ) !=
+                                    null) ...[
+                              const SizedBox(height: AppSpacing.item),
+                              LearningVideoCard(
+                                url: question.learningVideoUrl,
+                                placement: question.learningVideoPlacement,
+                                showStudentGuidance: true,
+                              ),
+                            ],
                           ],
-                        ),
-                        child: DefaultTextStyle.merge(
-                          style: const TextStyle(color: Color(0xFF33415C)),
-                          child: _TheorySourcePreview(
-                            sections: theorySourceSections,
-                          ),
-                        ),
+                        ],
                       ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.section),
-              SoftPanel(
-                colors: const [Color(0xFFFFFEFB), Color(0xFFFFF2D8)],
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (learnStageOnly) ...[
-                      _LearningSequence(
-                        question: question,
-                        questionIndex: _currentIndex + 1,
-                        showVideo: _allowsLearningVideoSupport,
-                      ),
-                      const SizedBox(height: AppSpacing.section),
-                      SoftPanel(
-                        colors: const [Color(0xFFF8FCFF), Color(0xFFEAF6FF)],
-                        child: Text(
-                          'Read the Learn First guidance, then continue to the writing question.',
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(color: AppPalette.textMuted),
-                        ),
-                      ),
-                    ] else ...[
-                      if (question.learningText.trim().isNotEmpty) ...[
-                        _LearningSequence(
-                          question: question,
-                          questionIndex: _currentIndex + 1,
-                          showVideo: _allowsLearningVideoSupport,
-                        ),
-                        const SizedBox(height: AppSpacing.section),
-                      ],
-                      QuestionPicture(
-                        dataUrl: question.imageDataUrl,
-                        description: question.imageDescription,
-                      ),
-                      Text(
-                        question.prompt,
-                        style: Theme.of(context).textTheme.headlineSmall,
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        'Write at least $minimumWords words for this answer.',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: AppPalette.textMuted,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.item),
-                      Shortcuts(
-                        shortcuts: const <ShortcutActivator, Intent>{
-                          SingleActivator(
-                            LogicalKeyboardKey.keyV,
-                            control: true,
-                          ): DoNothingAndStopPropagationIntent(),
-                          SingleActivator(LogicalKeyboardKey.keyV, meta: true):
-                              DoNothingAndStopPropagationIntent(),
-                          SingleActivator(
-                            LogicalKeyboardKey.insert,
-                            shift: true,
-                          ): DoNothingAndStopPropagationIntent(),
-                        },
-                        child: TextField(
-                          controller: controller,
-                          minLines: 5,
-                          maxLines: 8,
-                          enabled: !_isSubmitting,
-                          enableInteractiveSelection: false,
-                          onChanged: (value) {
-                            setState(() {
-                              _errorMessage = null;
-                              if (value.trim().isEmpty) {
-                                _theorySubmittedAnswers.remove(_currentIndex);
-                              } else {
-                                _theorySubmittedAnswers[_currentIndex] = value;
-                              }
-                              _workDraftSaveStatus =
-                                  _WorkDraftSaveStatus.saving;
-                            });
-                            // WHY: Debounce avoids one network request per
-                            // keystroke while still protecting written work.
-                            _scheduleTheoryDraftSave(_currentIndex);
-                          },
-                          decoration: InputDecoration(
-                            hintText:
-                                'Write your answer here using the lesson text and Learn First notes.',
-                            filled: true,
-                            fillColor: const Color(0xFFFFFFFF),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(20),
-                              borderSide: const BorderSide(
-                                color: Color(0xFFD7E2F3),
-                              ),
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(20),
-                              borderSide: const BorderSide(
-                                color: AppPalette.primaryBlue,
-                                width: 1.4,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Words: $wordCount / $minimumWords',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: wordCount >= minimumWords
-                              ? AppPalette.aqua
-                              : AppPalette.orange,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (_workDraftStatusLabel.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          _workDraftStatusLabel,
-                          key: const Key('theory_draft_save_status'),
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color:
-                                    _workDraftSaveStatus ==
-                                        _WorkDraftSaveStatus.error
-                                    ? AppPalette.orange
-                                    : AppPalette.textMuted,
-                              ),
-                        ),
-                      ],
-                      if (question.allowStudentUpload) ...[
-                        const SizedBox(height: AppSpacing.item),
-                        QuestionEvidencePanel(
-                          api: _api,
-                          token: widget.session.token,
-                          missionId: _mission.id,
-                          questionIndex: _currentIndex,
-                          questionId: question.id,
-                          asTeacher: false,
-                          allowUpload: !_isSubmitting,
-                          title: 'Upload supporting file',
-                        ),
-                      ],
-                      QuestionReferencePanel(
-                        api: _api,
-                        token: widget.session.token,
-                        missionId: _mission.id,
-                        questionIndex: _currentIndex,
-                        actorId: widget.session.user.id,
-                        allowEdit: !_isSubmitting,
-                      ),
-                      const SizedBox(height: AppSpacing.item),
-                      GradientButton(
-                        label: 'Save Answer',
-                        colors: AppPalette.teacherGradient,
-                        onPressed: _isSubmitting ? () {} : _submitTheoryAnswer,
-                      ),
-                      if (answerLocked &&
-                          LearningVideoPlacements.normalize(
-                                question.learningVideoPlacement,
-                              ) ==
-                              LearningVideoPlacements.afterExplanation &&
-                          parseYouTubeVideoUrl(question.learningVideoUrl) !=
-                              null) ...[
-                        const SizedBox(height: AppSpacing.item),
-                        LearningVideoCard(
-                          url: question.learningVideoUrl,
-                          placement: question.learningVideoPlacement,
-                          showStudentGuidance: true,
-                        ),
-                      ],
-                    ],
-                  ],
-                ),
-              ),
-              if (_errorMessage != null) ...[
-                const SizedBox(height: AppSpacing.item),
-                SoftPanel(
-                  colors: const [Color(0xFFFFF4F4), Color(0xFFFFE0E0)],
-                  child: Text(
-                    _errorMessage!,
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                ),
-              ],
-              AnimatedSlide(
-                duration: const Duration(milliseconds: 260),
-                curve: Curves.easeOutBack,
-                offset: _showXpPulse ? Offset.zero : const Offset(0, 0.2),
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 240),
-                  opacity: _showXpPulse ? 1 : 0,
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: AppSpacing.item),
-                    child: _XpPulsePill(
-                      label: _xpPulsePositive
-                          ? 'Answer saved. Keep building.'
-                          : 'Add a bit more detail and retry.',
-                      positive: _xpPulsePositive,
                     ),
-                  ),
+                    if (_errorMessage != null) ...[
+                      const SizedBox(height: AppSpacing.item),
+                      SoftPanel(
+                        colors: const [Color(0xFFFFF4F4), Color(0xFFFFE0E0)],
+                        child: Text(
+                          _errorMessage!,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ),
+                    ],
+                    AnimatedSlide(
+                      duration: const Duration(milliseconds: 260),
+                      curve: Curves.easeOutBack,
+                      offset: _showXpPulse ? Offset.zero : const Offset(0, 0.2),
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 240),
+                        opacity: _showXpPulse ? 1 : 0,
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: AppSpacing.item),
+                          child: _XpPulsePill(
+                            label: _xpPulsePositive
+                                ? 'Answer saved. Keep building.'
+                                : 'Add a bit more detail and retry.',
+                            positive: _xpPulsePositive,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (learnStageOnly || answerLocked) ...[
+                      const SizedBox(height: AppSpacing.section),
+                      GradientButton(
+                        label: learnStageOnly
+                            ? 'Continue to Question'
+                            : _currentIndex == _mission.questions.length - 1
+                            ? (_isSubmitting
+                                  ? 'Saving Mission...'
+                                  : 'Finish Mission')
+                            : 'Next Question',
+                        colors:
+                            answerLocked &&
+                                _currentIndex == _mission.questions.length - 1
+                            ? const [AppPalette.primaryBlue, AppPalette.sun]
+                            : AppPalette.progressGradient,
+                        onPressed: learnStageOnly
+                            ? () {
+                                setState(() {
+                                  _showQuestionStage = true;
+                                  _errorMessage = null;
+                                });
+                              }
+                            : _currentIndex == _mission.questions.length - 1
+                            ? (_isSubmitting ? () {} : _completeMission)
+                            : () {
+                                setState(() {
+                                  _moveToQuestion(_currentIndex + 1);
+                                  _errorMessage = null;
+                                });
+                              },
+                      ),
+                    ],
+                    if (_currentIndex > 0) ...[
+                      const SizedBox(height: AppSpacing.compact),
+                      Center(
+                        child: TextButton.icon(
+                          onPressed: _isSubmitting
+                              ? null
+                              : () {
+                                  setState(() {
+                                    // WHY: Restored answers remain editable; a calm
+                                    // secondary action lets learners revisit saved
+                                    // work without competing with the primary CTA.
+                                    _moveToQuestion(_currentIndex - 1);
+                                    _showQuestionStage = true;
+                                    _errorMessage = null;
+                                  });
+                                },
+                          icon: const Icon(Icons.arrow_back_rounded),
+                          label: const Text('Previous Question'),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
+                aside: _buildReferenceQuestionProgress(context),
               ),
-              if (learnStageOnly || answerLocked) ...[
-                const SizedBox(height: AppSpacing.section),
-                GradientButton(
-                  label: learnStageOnly
-                      ? 'Continue to Question'
-                      : _currentIndex == _mission.questions.length - 1
-                      ? (_isSubmitting ? 'Saving Mission...' : 'Finish Mission')
-                      : 'Next Question',
-                  colors:
-                      answerLocked &&
-                          _currentIndex == _mission.questions.length - 1
-                      ? const [AppPalette.primaryBlue, AppPalette.sun]
-                      : AppPalette.progressGradient,
-                  onPressed: learnStageOnly
-                      ? () {
-                          setState(() {
-                            _showQuestionStage = true;
-                            _errorMessage = null;
-                          });
-                        }
-                      : _currentIndex == _mission.questions.length - 1
-                      ? (_isSubmitting ? () {} : _completeMission)
-                      : () {
-                          setState(() {
-                            _moveToQuestion(_currentIndex + 1);
-                            _errorMessage = null;
-                          });
-                        },
-                ),
-              ],
-              if (_currentIndex > 0) ...[
-                const SizedBox(height: AppSpacing.compact),
-                Center(
-                  child: TextButton.icon(
-                    onPressed: _isSubmitting
-                        ? null
-                        : () {
-                            setState(() {
-                              // WHY: Restored answers remain editable; a calm
-                              // secondary action lets learners revisit saved
-                              // work without competing with the primary CTA.
-                              _moveToQuestion(_currentIndex - 1);
-                              _showQuestionStage = true;
-                              _errorMessage = null;
-                            });
-                          },
-                    icon: const Icon(Icons.arrow_back_rounded),
-                    label: const Text('Previous Question'),
-                  ),
-                ),
-              ],
             ],
           ),
         ),
@@ -1442,13 +1503,15 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
     if (draft == null) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.screen),
+          padding: EdgeInsets.all(
+            MediaQuery.sizeOf(context).width < 700 ? 12 : 60,
+          ),
           child: SoftPanel(
             child: Text(
               'This essay builder draft is not ready yet. Ask your teacher to regenerate the mission.',
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: AppPalette.textMuted),
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: LearningColors.muted(context),
+              ),
               textAlign: TextAlign.center,
             ),
           ),
@@ -1494,354 +1557,393 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
         : _buildEssaySentencePreview(activeSentence);
     final activePreviewSpans = activeSentence == null
         ? const <InlineSpan>[]
-        : _buildEssaySentencePreviewSpans(activeSentence);
+        : _buildEssaySentencePreviewSpans(context, activeSentence);
 
     return Stack(
       children: [
         SingleChildScrollView(
-          padding: const EdgeInsets.all(AppSpacing.screen),
+          padding: EdgeInsets.all(
+            MediaQuery.sizeOf(context).width < 700 ? 12 : 60,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  _RoundButton(
-                    icon: Icons.arrow_back_ios_new_rounded,
-                    onTap: () => Navigator.of(context).pop(),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Text(
-                      _mission.displayTitle,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  _TagPill(
-                    label: _mission.source == 'groq'
-                        ? 'AI mission'
-                        : 'Practice',
-                  ),
+              LearningPageHeading(
+                title: isSubmissionFormUnlocked
+                    ? 'Review & Write Your Final Essay'
+                    : 'Essay Builder',
+                subtitle: isSubmissionFormUnlocked
+                    ? 'Write your own final essay, check the word minimum, and review before submitting.'
+                    : 'Build sentences and see your guided essay update as you learn.',
+                objective: _referenceObjective,
+              ),
+              LearningActivityStrip(
+                label: isSubmissionFormUnlocked
+                    ? 'Final Essay'
+                    : 'Essay Builder',
+                details: [
+                  _mission.subject?.name ?? '',
+                  _mission.taskCodes.join(' · '),
+                  '$currentWordCount guided words',
                 ],
               ),
-              const SizedBox(height: AppSpacing.section),
-              EssayQuestionPanel(
-                api: _api,
-                token: widget.session.token,
-                missionId: _mission.id,
-                taskCodes: _mission.taskCodes,
-              ),
-              QuestionReferencePanel(
-                api: _api,
-                token: widget.session.token,
-                missionId: _mission.id,
-                questionIndex: 0,
-                actorId: widget.session.user.id,
-                allowEdit: !_isSubmitting,
-              ),
-              const SizedBox(height: AppSpacing.section),
-              SoftPanel(
-                colors: const [Color(0xFFF6FCFF), Color(0xFFE4F3FF)],
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              if (!isSubmissionFormUnlocked)
+                LearningProgressStrip(
+                  label: 'Essay Builder',
+                  completed: completedSentences,
+                  total: totalSentences,
+                  current: currentSentenceIndex,
+                  noun: 'sentences',
+                ),
+              LearningSplitView(
+                main: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [
-                        _StatPill(
-                          label:
-                              'Sentence ${math.min(completedSentences + 1, totalSentences)} of $totalSentences',
+                    if (!isSubmissionFormUnlocked) ...[
+                      EssayQuestionPanel(
+                        api: _api,
+                        token: widget.session.token,
+                        missionId: _mission.id,
+                        taskCodes: _mission.taskCodes,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Build your essay',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(
+                              color: LearningColors.canvasInk(context),
+                            ),
+                      ),
+                      if (!hasWordMinimum && isComplete) ...[
+                        const SizedBox(height: 10),
+                        SoftPanel(
+                          colors: const [Color(0xFFFFF9EE), Color(0xFFFFEED8)],
+                          child: Text(
+                            'Add more detail to reach at least $_essayMinimumWords words before submitting.',
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(
+                                  color: LearningColors.ink(context),
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
                         ),
-                        _StatPill(label: _mission.subject?.name ?? 'Mission'),
-                        _StatPill(label: draft.mode),
-                        _StatPill(label: '$currentWordCount words'),
                       ],
-                    ),
-                    const SizedBox(height: AppSpacing.item),
-                    Text(
-                      'Target words: $_essayMinimumWords-$_essayMaximumWords',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppPalette.textMuted,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Sentences completed: $completedSentences / $totalSentences',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppPalette.textMuted,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Blanks completed: $completedBlanks / $targetBlankCount',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppPalette.textMuted,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
-                      child: LinearProgressIndicator(
-                        value: totalSentences == 0
-                            ? 0
-                            : completedSentences / totalSentences,
-                        minHeight: 10,
-                        backgroundColor: const Color(0xFFE7EEF8),
-                        valueColor: const AlwaysStoppedAnimation<Color>(
-                          AppPalette.aqua,
+                      if (exceedsWordMaximum) ...[
+                        const SizedBox(height: 10),
+                        SoftPanel(
+                          colors: const [Color(0xFFFFEFEA), Color(0xFFFFE5DB)],
+                          child: Text(
+                            'Word count is above $_essayMaximumWords. Submission is blocked until the essay is within range.',
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(
+                                  color: AppPalette.orange,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      ...List.generate(displayedSentences.length, (index) {
+                        final sentence = displayedSentences[index];
+                        if (index < completedSentences) {
+                          return _EssaySentenceCard(
+                            title: 'Sentence ${index + 1} · ${sentence.role}',
+                            body: _essaySentences[index],
+                            isLocked: true,
+                          );
+                        }
+
+                        if (index == currentSentenceIndex && !isComplete) {
+                          return _buildEssaySentenceEditor(
+                            context,
+                            sentence,
+                            index + 1,
+                            learnFirst: sentence.learnFirst,
+                          );
+                        }
+
+                        return _EssaySentenceCard(
+                          title: 'Sentence ${index + 1} · ${sentence.role}',
+                          body:
+                              'Locked until you finish the previous sentence.',
+                          isLocked: true,
+                        );
+                      }),
+                      const SizedBox(height: AppSpacing.section),
+                    ],
+                    if (isSubmissionFormUnlocked) ...[
+                      SoftPanel(
+                        colors: [LearningColors.surface(context)],
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Your final essay',
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Write between $_essayMinimumWords and $_essayMaximumWords words',
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    color: LearningColors.muted(context),
+                                  ),
+                            ),
+                            const SizedBox(height: 10),
+                            Shortcuts(
+                              shortcuts: const <ShortcutActivator, Intent>{
+                                SingleActivator(
+                                  LogicalKeyboardKey.keyV,
+                                  control: true,
+                                ): DoNothingAndStopPropagationIntent(),
+                                SingleActivator(
+                                  LogicalKeyboardKey.keyV,
+                                  meta: true,
+                                ): DoNothingAndStopPropagationIntent(),
+                                SingleActivator(
+                                  LogicalKeyboardKey.insert,
+                                  shift: true,
+                                ): DoNothingAndStopPropagationIntent(),
+                              },
+                              child: TextField(
+                                controller: _essaySubmissionController,
+                                minLines: 14,
+                                maxLines: 20,
+                                enableInteractiveSelection: false,
+                                onChanged: (_) {
+                                  setState(() {
+                                    _errorMessage = null;
+                                    _workDraftSaveStatus =
+                                        _WorkDraftSaveStatus.saving;
+                                  });
+                                  _scheduleEssayDraftSave();
+                                },
+                                decoration: InputDecoration(
+                                  hintText:
+                                      'Write your final essay response here using what you learned above.',
+                                  filled: true,
+                                  fillColor: LearningColors.surface(context),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(20),
+                                    borderSide: const BorderSide(
+                                      color: Color(0xFFD7E2F3),
+                                    ),
+                                  ),
+                                  focusedBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(20),
+                                    borderSide: const BorderSide(
+                                      color: AppPalette.primaryBlue,
+                                      width: 1.4,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Final essay words: $submissionWordCount / $_essayMinimumWords-$_essayMaximumWords',
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    color:
+                                        hasSubmissionEssayMinimum &&
+                                            !exceedsSubmissionEssayMaximum
+                                        ? AppPalette.aqua
+                                        : AppPalette.orange,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                            ),
+                            if (exceedsSubmissionEssayMaximum) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                'Your final essay is above $_essayMaximumWords words. Shorten it before submitting.',
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: AppPalette.orange,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                              ),
+                            ],
+                            if (_workDraftStatusLabel.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                _workDraftStatusLabel,
+                                key: const Key('essay_draft_save_status'),
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color:
+                                          _workDraftSaveStatus ==
+                                              _WorkDraftSaveStatus.error
+                                          ? AppPalette.orange
+                                          : LearningColors.muted(context),
+                                    ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
+                    ],
+                    const SizedBox(height: AppSpacing.section),
+                    GradientButton(
+                      label: canSubmit
+                          ? (_isSubmitting
+                                ? 'Saving Mission...'
+                                : 'Submit Essay Mission')
+                          : !isComplete
+                          ? 'Complete the current sentence'
+                          : !allRequiredBlanksComplete
+                          ? 'Finish all blanks before submit'
+                          : !hasWordMinimum
+                          ? 'Reach minimum words to submit'
+                          : !hasSubmissionEssayMinimum
+                          ? 'Write at least 100 words to submit'
+                          : exceedsSubmissionEssayMaximum
+                          ? 'Reduce final essay to 500 words'
+                          : 'Reduce words to submit',
+                      colors: canSubmit
+                          ? const [AppPalette.primaryBlue, AppPalette.sun]
+                          : const [Color(0xFFD7DDEA), Color(0xFFC7D2E7)],
+                      onPressed: canSubmit && !_isSubmitting
+                          ? _completeMission
+                          : () {},
                     ),
+                    if (_errorMessage != null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        _errorMessage!,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: AppPalette.orange,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                aside: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SoftPanel(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isSubmissionFormUnlocked
+                                ? 'Your guided essay'
+                                : 'My essay · live preview',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 8),
+                          SoftPanel(
+                            colors: const [
+                              Color(0xFFF7FCFF),
+                              Color(0xFFE9F4FF),
+                            ],
+                            child:
+                                _essayParagraph.isEmpty &&
+                                    activePreview.isEmpty &&
+                                    activePreviewSpans.isEmpty
+                                ? Text(
+                                    'Your essay will appear here as you complete each sentence.',
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodyMedium,
+                                  )
+                                : Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      if (_essayParagraph.isNotEmpty)
+                                        Text(
+                                          _essayParagraph,
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.bodyMedium,
+                                        ),
+                                      if (activePreviewSpans.isNotEmpty) ...[
+                                        if (_essayParagraph.isNotEmpty)
+                                          const SizedBox(height: 6),
+                                        RichText(
+                                          text: TextSpan(
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodyMedium
+                                                ?.copyWith(
+                                                  color: LearningColors.ink(
+                                                    context,
+                                                  ),
+                                                ),
+                                            children: activePreviewSpans,
+                                          ),
+                                        ),
+                                      ],
+                                      if (activePreviewSpans.isEmpty &&
+                                          activePreview.isNotEmpty &&
+                                          _essayParagraph.isNotEmpty) ...[
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          activePreview,
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.bodyMedium,
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                          ),
+                          const SizedBox(height: 14),
+                          Text(
+                            'Target words: $_essayMinimumWords-$_essayMaximumWords',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '$completedSentences of $totalSentences guided sentences completed',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 8),
+                          LinearProgressIndicator(
+                            value: totalSentences == 0
+                                ? 0
+                                : completedSentences / totalSentences,
+                            minHeight: 7,
+                            color: const Color(0xFF3B8ED8),
+                            backgroundColor: const Color(0xFFDAEBFF),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    if (isSubmissionFormUnlocked)
+                      EssayQuestionPanel(
+                        api: _api,
+                        token: widget.session.token,
+                        missionId: _mission.id,
+                        taskCodes: _mission.taskCodes,
+                      ),
+                    Container(
+                      padding: LearningColors.isDark(context)
+                          ? const EdgeInsets.all(12)
+                          : EdgeInsets.zero,
+                      decoration: BoxDecoration(
+                        color: LearningColors.isDark(context)
+                            ? LearningColors.surface(context)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: QuestionReferencePanel(
+                        api: _api,
+                        token: widget.session.token,
+                        missionId: _mission.id,
+                        questionIndex: 0,
+                        actorId: widget.session.user.id,
+                        allowEdit: !_isSubmitting,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.section),
                   ],
                 ),
               ),
-              const SizedBox(height: AppSpacing.section),
-              Text(
-                'Build your essay',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              if (!hasWordMinimum && isComplete) ...[
-                const SizedBox(height: 10),
-                SoftPanel(
-                  colors: const [Color(0xFFFFF9EE), Color(0xFFFFEED8)],
-                  child: Text(
-                    'Add more detail to reach at least $_essayMinimumWords words before submitting.',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: AppPalette.navy,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-              if (exceedsWordMaximum) ...[
-                const SizedBox(height: 10),
-                SoftPanel(
-                  colors: const [Color(0xFFFFEFEA), Color(0xFFFFE5DB)],
-                  child: Text(
-                    'Word count is above $_essayMaximumWords. Submission is blocked until the essay is within range.',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: AppPalette.orange,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 8),
-              ...List.generate(displayedSentences.length, (index) {
-                final sentence = displayedSentences[index];
-                if (index < completedSentences) {
-                  return _EssaySentenceCard(
-                    title: 'Sentence ${index + 1} · ${sentence.role}',
-                    body: _essaySentences[index],
-                    isLocked: true,
-                  );
-                }
-
-                if (index == currentSentenceIndex && !isComplete) {
-                  return _buildEssaySentenceEditor(
-                    sentence,
-                    index + 1,
-                    learnFirst: sentence.learnFirst,
-                  );
-                }
-
-                return _EssaySentenceCard(
-                  title: 'Sentence ${index + 1} · ${sentence.role}',
-                  body: 'Locked until you finish the previous sentence.',
-                  isLocked: true,
-                );
-              }),
-              const SizedBox(height: AppSpacing.section),
-              Text(
-                'Your essay',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 8),
-              SoftPanel(
-                colors: const [Color(0xFFF7FCFF), Color(0xFFE9F4FF)],
-                child:
-                    _essayParagraph.isEmpty &&
-                        activePreview.isEmpty &&
-                        activePreviewSpans.isEmpty
-                    ? Text(
-                        'Your essay will appear here as you complete each sentence.',
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (_essayParagraph.isNotEmpty)
-                            Text(
-                              _essayParagraph,
-                              style: Theme.of(context).textTheme.bodyMedium,
-                            ),
-                          if (activePreviewSpans.isNotEmpty) ...[
-                            if (_essayParagraph.isNotEmpty)
-                              const SizedBox(height: 6),
-                            RichText(
-                              text: TextSpan(
-                                style: Theme.of(context).textTheme.bodyMedium
-                                    ?.copyWith(color: AppPalette.navy),
-                                children: activePreviewSpans,
-                              ),
-                            ),
-                          ],
-                          if (activePreviewSpans.isEmpty &&
-                              activePreview.isNotEmpty &&
-                              _essayParagraph.isNotEmpty) ...[
-                            const SizedBox(height: 6),
-                            Text(
-                              activePreview,
-                              style: Theme.of(context).textTheme.bodyMedium,
-                            ),
-                          ],
-                        ],
-                      ),
-              ),
-              if (isSubmissionFormUnlocked) ...[
-                const SizedBox(height: AppSpacing.section),
-                Text(
-                  'Your final essay',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 8),
-                SoftPanel(
-                  colors: const [Color(0xFFFFFEF8), Color(0xFFFFF5DE)],
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Write between $_essayMinimumWords and $_essayMaximumWords words',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: AppPalette.textMuted,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Shortcuts(
-                        shortcuts: const <ShortcutActivator, Intent>{
-                          SingleActivator(
-                            LogicalKeyboardKey.keyV,
-                            control: true,
-                          ): DoNothingAndStopPropagationIntent(),
-                          SingleActivator(LogicalKeyboardKey.keyV, meta: true):
-                              DoNothingAndStopPropagationIntent(),
-                          SingleActivator(
-                            LogicalKeyboardKey.insert,
-                            shift: true,
-                          ): DoNothingAndStopPropagationIntent(),
-                        },
-                        child: TextField(
-                          controller: _essaySubmissionController,
-                          minLines: 6,
-                          maxLines: 10,
-                          enableInteractiveSelection: false,
-                          onChanged: (_) {
-                            setState(() {
-                              _errorMessage = null;
-                              _workDraftSaveStatus =
-                                  _WorkDraftSaveStatus.saving;
-                            });
-                            _scheduleEssayDraftSave();
-                          },
-                          decoration: InputDecoration(
-                            hintText:
-                                'Write your final essay response here using what you learned above.',
-                            filled: true,
-                            fillColor: const Color(0xFFFFFFFF),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(20),
-                              borderSide: const BorderSide(
-                                color: Color(0xFFD7E2F3),
-                              ),
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(20),
-                              borderSide: const BorderSide(
-                                color: AppPalette.primaryBlue,
-                                width: 1.4,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Final essay words: $submissionWordCount / $_essayMinimumWords-$_essayMaximumWords',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color:
-                              hasSubmissionEssayMinimum &&
-                                  !exceedsSubmissionEssayMaximum
-                              ? AppPalette.aqua
-                              : AppPalette.orange,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (exceedsSubmissionEssayMaximum) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          'Your final essay is above $_essayMaximumWords words. Shorten it before submitting.',
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: AppPalette.orange,
-                                fontWeight: FontWeight.w600,
-                              ),
-                        ),
-                      ],
-                      if (_workDraftStatusLabel.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          _workDraftStatusLabel,
-                          key: const Key('essay_draft_save_status'),
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color:
-                                    _workDraftSaveStatus ==
-                                        _WorkDraftSaveStatus.error
-                                    ? AppPalette.orange
-                                    : AppPalette.textMuted,
-                              ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-              const SizedBox(height: AppSpacing.section),
-              GradientButton(
-                label: canSubmit
-                    ? (_isSubmitting
-                          ? 'Saving Mission...'
-                          : 'Submit Essay Mission')
-                    : !isComplete
-                    ? 'Complete the current sentence'
-                    : !allRequiredBlanksComplete
-                    ? 'Finish all blanks before submit'
-                    : !hasWordMinimum
-                    ? 'Reach minimum words to submit'
-                    : !hasSubmissionEssayMinimum
-                    ? 'Write at least 100 words to submit'
-                    : exceedsSubmissionEssayMaximum
-                    ? 'Reduce final essay to 500 words'
-                    : 'Reduce words to submit',
-                colors: canSubmit
-                    ? const [AppPalette.primaryBlue, AppPalette.sun]
-                    : const [Color(0xFFD7DDEA), Color(0xFFC7D2E7)],
-                onPressed: canSubmit && !_isSubmitting
-                    ? _completeMission
-                    : () {},
-              ),
-              if (_errorMessage != null) ...[
-                const SizedBox(height: 10),
-                Text(
-                  _errorMessage!,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: AppPalette.orange),
-                ),
-              ],
             ],
           ),
         ),
@@ -1886,7 +1988,9 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
 
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.screen),
+        padding: EdgeInsets.all(
+          MediaQuery.sizeOf(context).width < 700 ? 12 : 60,
+        ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
           child: SoftPanel(
@@ -1895,7 +1999,11 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  theoryXpPending ? 'Submitted for Review' : 'Mission Complete',
+                  theoryXpPending
+                      ? 'Submitted for Review'
+                      : _usesAssessmentRetryFlow
+                      ? 'Assessment passed'
+                      : 'Mission Complete',
                   style: Theme.of(context).textTheme.displaySmall,
                 ),
                 const SizedBox(height: AppSpacing.item),
@@ -1908,7 +2016,7 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
                   Text(
                     'Your teacher will score each theory answer and award XP after review.',
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: AppPalette.textMuted,
+                      color: LearningColors.muted(context),
                     ),
                   ),
                 ],
@@ -1972,7 +2080,9 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
 
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.screen),
+        padding: EdgeInsets.all(
+          MediaQuery.sizeOf(context).width < 700 ? 12 : 60,
+        ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
           child: SoftPanel(
@@ -2020,12 +2130,25 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
                 ),
                 const SizedBox(height: AppSpacing.section),
                 Text(
-                  'Take a breath, then tap Try Again when you are ready to replay the full mission.',
+                  'Review the questions below, then start a new full attempt when you are ready.',
                   style: Theme.of(context).textTheme.bodyLarge,
                 ),
                 const SizedBox(height: AppSpacing.section),
+                ...List.generate(_mission.questions.length, (index) {
+                  final question = _mission.questions[index];
+                  if (_answers[index] == question.correctIndex) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Text(
+                      'Question ${index + 1}: ${question.prompt}\n${question.explanation.isEmpty ? question.learningText : question.explanation}',
+                      style: Theme.of(context).textTheme.bodyLarge,
+                    ),
+                  );
+                }),
                 GradientButton(
-                  label: 'Try Again',
+                  label: 'Retry Full Assessment',
                   colors: AppPalette.progressGradient,
                   onPressed: _resetObjectiveAttempt,
                 ),
@@ -2039,7 +2162,7 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
 
   void _resetObjectiveAttempt() {
     setState(() {
-      // WHY: Assessment retries restart from question one so the learner
+      // WHY: Q5, Q8 and assessment retries restart from question one so the learner
       // replays the full mission against the same pass requirement.
       _selectedOptions.clear();
       _answers.clear();
@@ -2049,7 +2172,51 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
       _xpPulseValue = 0;
       _errorMessage = null;
       _assessmentRetryState = null;
+      _retryRecorded = false;
     });
+  }
+
+  Future<void> _recordStoppedAttempt() async {
+    if (_isRecordingRetry || _retryRecorded) return;
+    setState(() => _isRecordingRetry = true);
+    try {
+      final result = await _api.completeStudentMission(
+        token: widget.session.token,
+        studentId: widget.startedMission.studentId,
+        subjectId: widget.startedMission.subjectId,
+        sessionType: widget.startedMission.sessionType,
+        missionId: _mission.id,
+        focusScore: 0,
+        completedQuestions: _selectedOptions.length,
+        behaviourStatus: 'steady',
+        notes: 'Learning attempt stopped; full restart required.',
+        startTime: widget.startedMission.startedAt.trim().isEmpty
+            ? null
+            : widget.startedMission.startedAt,
+        submitTime: DateTime.now().toUtc().toIso8601String(),
+        resultEvidence: _buildResultEvidence(),
+      );
+      if (!result.retryRequired) {
+        throw const FocusMissionApiException(
+          'The retry was not recorded. Please try saving again.',
+        );
+      }
+      if (mounted) {
+        setState(() {
+          _retryRecorded = true;
+          _errorMessage = null;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _errorMessage =
+              'Your attempt could not be saved. Tap Save attempt and restart to try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isRecordingRetry = false);
+    }
   }
 
   void _pickAnswer(int index) {
@@ -2072,7 +2239,7 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
     final isCorrect = index == question.correctIndex;
     final previewXp = _previewXpForAnswer(isCorrect);
     _xpPulseTimer?.cancel();
-    if (isCorrect) {
+    if (isCorrect && !_usesAssessmentRetryFlow) {
       _triggerConfettiBurst(success: true);
     }
 
@@ -2085,13 +2252,22 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
         _errorMessage = null;
       } else {
         // WHY: A clear retry cue reduces ambiguity after a wrong answer.
-        _errorMessage = 'Not quite. Tap Retry to try again.';
+        _errorMessage =
+            'Take another look at Learn First, then restart from Question 1.';
       }
-      _showXpPulse = true;
+      // WHY: Assessment feedback must not reveal marks or XP before completion.
+      _showXpPulse = !_usesAssessmentRetryFlow;
       _xpPulsePositive = isCorrect;
       _xpPulseValue = previewXp;
       _coachVersion += 1;
     });
+
+    if (!isCorrect &&
+        !_usesAssessmentRetryFlow &&
+        (_mission.questions.length == 5 || _mission.questions.length == 8)) {
+      // WHY: Keep the stopped attempt durable before clearing answers on restart.
+      unawaited(_recordStoppedAttempt());
+    }
 
     _xpPulseTimer = Timer(const Duration(milliseconds: 1300), () {
       if (!mounted) {
@@ -2104,41 +2280,23 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
   }
 
   Widget _buildEssaySentenceEditor(
+    BuildContext context,
     EssayBuilderSentence sentence,
     int displayIndex, {
     required EssaySentenceLearnFirst learnFirst,
   }) {
+    // WHY: Use the scoped learning theme for sentence text and editable blanks,
+    // including dark mode, instead of this State's parent dashboard theme.
     final blankParts = sentence.parts.where((part) => part.isBlank).toList();
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.item),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SoftPanel(
-            colors: const [Color(0xFFFFF9EE), Color(0xFFFFEED8)],
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  learnFirst.title.isEmpty ? 'Learn First' : learnFirst.title,
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Read this before you complete Sentence $displayIndex.',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: AppPalette.textMuted),
-                ),
-                const SizedBox(height: 8),
-                ...learnFirst.bullets.map(
-                  (bullet) => Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Text('• $bullet'),
-                  ),
-                ),
-              ],
-            ),
+          _LearningPanel(
+            text: [...learnFirst.bullets].join('\n\n'),
+            questionIndex: displayIndex,
+            title: learnFirst.title.isEmpty ? 'Learn First' : learnFirst.title,
           ),
           const SizedBox(height: 10),
           SoftPanel(
@@ -2158,10 +2316,13 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
                 RichText(
                   text: TextSpan(
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: AppPalette.navy,
+                      color: LearningColors.ink(context),
                       fontWeight: FontWeight.w600,
                     ),
-                    children: _buildEssaySentencePreviewSpans(sentence),
+                    children: _buildEssaySentencePreviewSpans(
+                      context,
+                      sentence,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -2182,23 +2343,28 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
                               ? 'Choose the best option'
                               : part.hint,
                           style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: AppPalette.textMuted),
+                              ?.copyWith(color: LearningColors.muted(context)),
                         ),
                         const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 10,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: options
                               .map(
-                                (key) => _EssayOptionChip(
-                                  label: '$key. ${part.options[key] ?? ''}',
-                                  selected:
-                                      _essaySelections[part.blankId] == key,
-                                  enabled: true,
-                                  onTap: () => _selectEssayOption(
-                                    sentence: sentence,
-                                    part: part,
-                                    optionKey: key,
+                                (key) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: _AnswerOptionCard(
+                                    label: part.options[key] ?? '',
+                                    optionLabel: key,
+                                    revealResult: false,
+                                    isSelected:
+                                        _essaySelections[part.blankId] == key,
+                                    isCorrect: false,
+                                    answerLocked: false,
+                                    onTap: () => _selectEssayOption(
+                                      sentence: sentence,
+                                      part: part,
+                                      optionKey: key,
+                                    ),
                                   ),
                                 ),
                               )
@@ -2314,6 +2480,7 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
   }
 
   List<InlineSpan> _buildEssaySentencePreviewSpans(
+    BuildContext context,
     EssayBuilderSentence sentence,
   ) {
     final spans = <InlineSpan>[];
@@ -2325,6 +2492,7 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
             : (part.options[selectedKey] ?? '');
         spans.add(
           _buildEssayBlankSpan(
+            context,
             text: selectedText,
             isFilled: selectedKey != null && selectedText.isNotEmpty,
           ),
@@ -2336,7 +2504,8 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
     return spans;
   }
 
-  InlineSpan _buildEssayBlankSpan({
+  InlineSpan _buildEssayBlankSpan(
+    BuildContext context, {
     required String text,
     required bool isFilled,
   }) {
@@ -2350,7 +2519,9 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
         decoration: BoxDecoration(
           border: Border(
             bottom: BorderSide(
-              color: isFilled ? AppPalette.navy : AppPalette.textMuted,
+              color: isFilled
+                  ? LearningColors.ink(context)
+                  : LearningColors.muted(context),
               width: 2,
             ),
           ),
@@ -2358,7 +2529,9 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
         child: Text(
           text.isEmpty ? ' ' : text,
           style: TextStyle(
-            color: isFilled ? AppPalette.navy : AppPalette.textMuted,
+            color: isFilled
+                ? LearningColors.ink(context)
+                : LearningColors.muted(context),
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -2378,7 +2551,14 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
         selectedIndex != null &&
         selectedIndex != question.correctIndex &&
         !_usesAssessmentRetryFlow) {
-      return 'Retry';
+      if (_mission.questions.length != 5 && _mission.questions.length != 8) {
+        return 'Retry';
+      }
+      return _isRecordingRetry
+          ? 'Saving attempt…'
+          : _retryRecorded
+          ? 'Restart from Question 1'
+          : 'Save attempt and restart';
     }
 
     if (!answerLocked) {
@@ -2435,7 +2615,14 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
       if (!_usesAssessmentRetryFlow &&
           selectedIndex != null &&
           selectedIndex != question.correctIndex) {
-        return _resetObjectiveAttempt;
+        if (_mission.questions.length != 5 && _mission.questions.length != 8) {
+          return _resetObjectiveAttempt;
+        }
+        return () async {
+          if (_isRecordingRetry) return;
+          if (!_retryRecorded) await _recordStoppedAttempt();
+          if (_retryRecorded && mounted) _resetObjectiveAttempt();
+        };
       }
       return () {};
     }
@@ -2473,24 +2660,6 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
     // WHY: Every new item should reopen on Learn First when teaching content
     // exists, otherwise the question would appear before the student reads it.
     _showQuestionStage = _shouldStartOnQuestion(_mission.questions[index]);
-  }
-
-  double _progressFor(MissionQuestion currentQuestion) {
-    final totalStages = _mission.questions.fold<int>(
-      0,
-      (sum, question) => sum + (_hasLearningStage(question) ? 2 : 1),
-    );
-    final completedStagesBeforeCurrent = _mission.questions
-        .take(_currentIndex)
-        .fold<int>(
-          0,
-          (sum, question) => sum + (_hasLearningStage(question) ? 2 : 1),
-        );
-    final currentStage = _isLearnStage(currentQuestion)
-        ? 1
-        : (_hasLearningStage(currentQuestion) ? 2 : 1);
-
-    return (completedStagesBeforeCurrent + currentStage) / totalStages;
   }
 
   int _correctAnswers() {
@@ -2584,6 +2753,12 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
       return _usesScoreBasedObjectiveXp
           ? 'Final question. Finish strong and lock your score.'
           : 'Final question. Finish strong and lock your reward.';
+    }
+
+    if (_usesAssessmentRetryFlow) {
+      return remaining > 0
+          ? 'Answer saved. Keep going to see your result after the final question.'
+          : 'All answers saved. Finish the assessment to see your result.';
     }
 
     if (selectedIndex == question.correctIndex) {
@@ -2942,36 +3117,8 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
           : isTheoryMission
           ? _theorySubmittedAnswers.length
           : _correctAnswers();
-      final requiredCorrect = isTheoryMission
-          ? 0
-          : _minimumCorrectForSubmit(completedCount);
-      if (requiredCorrect > 0 && correctCount < requiredCorrect) {
-        if (_usesAssessmentRetryFlow) {
-          setState(() {
-            _isSubmitting = false;
-            // WHY: Ten-question assessments should finish all questions before
-            // showing a calm retry state tied to the final score threshold.
-            _assessmentRetryState = _AssessmentRetryState(
-              correctCount: correctCount,
-              totalCount: completedCount,
-              requiredCorrect: requiredCorrect,
-              focusScore: _focusScore(),
-            );
-            _errorMessage = null;
-          });
-          _triggerConfettiBurst(success: false);
-          return;
-        }
-        setState(() {
-          _isSubmitting = false;
-          // WHY: Configured mission sizes enforce explicit minimum-correct
-          // thresholds; below-threshold attempts must retry.
-          _errorMessage =
-              'You need at least $requiredCorrect out of $completedCount correct before submitting. Please retry.';
-        });
-        return;
-      }
-
+      // WHY: The existing completion service owns objective marks and retry
+      // history. Do not reject a complete assessment locally or trust its score.
       // WHY: XP and focus are awarded only after the full mission is completed,
       // which keeps progress tied to finished work instead of partial attempts.
       for (final timer in _theoryDraftSaveTimers.values) {
@@ -3024,6 +3171,24 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
         return;
       }
 
+      if (updatedStudent.retryRequired) {
+        setState(() {
+          _assessmentRetryState = _AssessmentRetryState(
+            correctCount: updatedStudent.correctAnswers,
+            totalCount: updatedStudent.totalQuestions,
+            requiredCorrect: updatedStudent.requiredCorrect,
+            focusScore: updatedStudent.totalQuestions == 0
+                ? 0
+                : (100 *
+                          updatedStudent.correctAnswers /
+                          updatedStudent.totalQuestions)
+                      .round(),
+          );
+          _errorMessage = null;
+        });
+        return;
+      }
+
       debugPrint(
         'Publish complete for ${isEssayBuilder
             ? 'essay builder'
@@ -3056,7 +3221,9 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
       barrierDismissible: false,
       builder: (context) {
         return Dialog(
-          insetPadding: const EdgeInsets.all(AppSpacing.screen),
+          insetPadding: EdgeInsets.all(
+            MediaQuery.sizeOf(context).width < 700 ? 12 : 60,
+          ),
           backgroundColor: Colors.transparent,
           child: SoftPanel(
             colors: const [Color(0xFFF8FFFB), Color(0xFFE8F9FF)],
@@ -3183,6 +3350,8 @@ enum _WorkDraftSaveStatus { idle, saving, saved, error }
 class _AnswerOptionCard extends StatelessWidget {
   const _AnswerOptionCard({
     required this.label,
+    required this.optionLabel,
+    this.revealResult = true,
     required this.isSelected,
     required this.isCorrect,
     required this.answerLocked,
@@ -3190,6 +3359,8 @@ class _AnswerOptionCard extends StatelessWidget {
   });
 
   final String label;
+  final String optionLabel;
+  final bool revealResult;
   final bool isSelected;
   final bool isCorrect;
   final bool answerLocked;
@@ -3197,16 +3368,10 @@ class _AnswerOptionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = _resolveColors();
-    final borderColor = answerLocked
-        ? (isCorrect
-              ? AppPalette.mint
-              : isSelected
-              ? const Color(0xFFFF9AA9)
-              : Colors.white.withValues(alpha: 0.72))
-        : (isSelected
-              ? AppPalette.primaryBlue
-              : Colors.white.withValues(alpha: 0.82));
+    final colors = _resolveColors(context);
+    final borderColor = isSelected
+        ? AppPalette.primaryBlue
+        : LearningColors.border(context);
 
     return AnimatedScale(
       duration: const Duration(milliseconds: 220),
@@ -3228,46 +3393,36 @@ class _AnswerOptionCard extends StatelessWidget {
                 end: Alignment.bottomRight,
               ),
               borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-              border: Border.all(
-                color: borderColor,
-                width: isSelected || isCorrect ? 1.5 : 1,
-              ),
+              border: Border.all(color: borderColor, width: isSelected ? 2 : 1),
             ),
             child: Row(
               children: [
                 Container(
-                  width: 38,
-                  height: 38,
+                  width: 28,
+                  height: 28,
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.76),
-                    borderRadius: BorderRadius.circular(14),
+                    color: const Color(0xFFE7F5FF),
+                    borderRadius: BorderRadius.circular(9),
                   ),
-                  child: Icon(
-                    answerLocked
-                        ? (isCorrect
-                              ? Icons.check_rounded
-                              : isSelected
-                              ? Icons.close_rounded
-                              : Icons.radio_button_unchecked_rounded)
-                        : Icons.touch_app_rounded,
-                    color: answerLocked
-                        ? (isCorrect
-                              ? const Color(0xFF2A9D6F)
-                              : isSelected
-                              ? AppPalette.primaryBlue
-                              : AppPalette.textMuted)
-                        : (isSelected
-                              ? AppPalette.primaryBlue
-                              : AppPalette.textMuted),
+                  child: Center(
+                    child: Text(
+                      optionLabel,
+                      style: TextStyle(
+                        color: LearningColors.ink(context),
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(width: AppSpacing.item),
                 Expanded(
                   child: Text(
                     label,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodyLarge?.copyWith(color: AppPalette.navy),
+                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                      color: LearningColors.ink(context),
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ],
@@ -3278,26 +3433,17 @@ class _AnswerOptionCard extends StatelessWidget {
     );
   }
 
-  List<Color> _resolveColors() {
-    if (!answerLocked) {
-      return [
-        Colors.white.withValues(alpha: 0.92),
-        Colors.white.withValues(alpha: 0.72),
-      ];
+  List<Color> _resolveColors(BuildContext context) {
+    if (!answerLocked || !revealResult) {
+      return [LearningColors.surface(context), LearningColors.surface(context)];
     }
-
     if (isCorrect) {
       return const [Color(0xFFE7FFF0), Color(0xFFD4F7E5)];
     }
-
     if (isSelected) {
-      return const [Color(0xFFFFF1F1), Color(0xFFFFE3E3)];
+      return [LearningColors.cream(context), LearningColors.cream(context)];
     }
-
-    return [
-      Colors.white.withValues(alpha: 0.92),
-      Colors.white.withValues(alpha: 0.72),
-    ];
+    return [LearningColors.surface(context), LearningColors.surface(context)];
   }
 }
 
@@ -3334,9 +3480,9 @@ class _CoachBanner extends StatelessWidget {
           Expanded(
             child: Text(
               message,
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: AppPalette.navy),
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: LearningColors.ink(context),
+              ),
             ),
           ),
         ],
@@ -3431,59 +3577,184 @@ class _LearningSequence extends StatelessWidget {
 }
 
 class _LearningPanel extends StatelessWidget {
-  const _LearningPanel({required this.text, required this.questionIndex});
-
+  const _LearningPanel({
+    required this.text,
+    required this.questionIndex,
+    this.title = 'Learn First',
+  });
   final String text;
+  final String title;
   final int questionIndex;
 
   @override
   Widget build(BuildContext context) {
-    return SoftPanel(
-      colors: const [Color(0xFFF4FBFF), Color(0xFFE6F6FF)],
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: AppPalette.teacherGradient,
-                  ),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: const Icon(Icons.menu_book_rounded, color: Colors.white),
+    // WHY: Structured authored guidance may use the six reference headings.
+    // Unstructured existing content stays verbatim; no teaching text is invented.
+    final headings = RegExp(
+      r'(What is it\?|What does it do\?|Why do I need it\?|How do I use it\?|Where does it go\?|How do I check it\?)',
+      caseSensitive: false,
+    );
+    final matches = headings.allMatches(text).toList();
+    final icons = [
+      Icons.help_outline_rounded,
+      Icons.settings_outlined,
+      Icons.star_outline_rounded,
+      Icons.north_east_rounded,
+      Icons.home_outlined,
+      Icons.check_rounded,
+    ];
+    final sections = <Widget>[];
+    for (var i = 0; i < matches.length; i++) {
+      final match = matches[i];
+      final body = text
+          .substring(
+            match.end,
+            i + 1 < matches.length ? matches[i + 1].start : text.length,
+          )
+          .trim()
+          .replaceFirst(RegExp(r'^[:\s]+'), '');
+      sections.add(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                color: LearningColors.surface(context),
+                borderRadius: BorderRadius.circular(9),
               ),
-              const SizedBox(width: AppSpacing.item),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Learn First',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Read this first. When you are ready, continue to Question $questionIndex.',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppPalette.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
+              child: Icon(
+                icons[i % icons.length],
+                size: 17,
+                color: const Color(0xFF2876C1),
               ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.item),
-          Text(
-            text,
-            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-              color: AppPalette.navy,
-              height: 1.5,
             ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    match.group(0)!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: LearningColors.ink(context),
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    body,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.5,
+                      color: LearningColors.ink(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: LearningColors.cream(context),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: LearningColors.isDark(context)
+              ? const Color(0xFFE4C66C)
+              : const Color(0xFFF0DFC0),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: LearningColors.isDark(context)
+                    ? const [Color(0xFFFFE39C), Color(0xFFFFF0BF)]
+                    : const [Color(0xFFE5F7FF), Color(0xFFFFF8EA)],
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFBEDFF6),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.menu_book_rounded,
+                    color: Color(0xFF244371),
+                    size: 21,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -.5,
+                          color: LearningColors.ink(context),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Read this before you answer Question $questionIndex',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: LearningColors.muted(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(22),
+            child:
+                matches.isEmpty ||
+                    text.substring(0, matches.first.start).trim().isNotEmpty
+                ? Text(
+                    text,
+                    style: TextStyle(
+                      fontSize: 14,
+                      height: 1.6,
+                      color: LearningColors.ink(context),
+                    ),
+                  )
+                : LayoutBuilder(
+                    builder: (context, constraints) => Wrap(
+                      spacing: 18,
+                      runSpacing: 14,
+                      children: sections
+                          .map(
+                            (section) => SizedBox(
+                              width: constraints.maxWidth < 650
+                                  ? constraints.maxWidth
+                                  : (constraints.maxWidth - 18) / 2,
+                              child: section,
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  ),
           ),
         ],
       ),
@@ -3506,6 +3777,11 @@ class _FeedbackPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (assessmentFlow) {
+      return const SoftPanel(
+        child: Text('Answer saved. Finish all questions to see your result.'),
+      );
+    }
     return SoftPanel(
       colors: isCorrect
           ? const [Color(0xFFEFFFF4), Color(0xFFDFF9EC)]
@@ -3527,16 +3803,16 @@ class _FeedbackPanel extends StatelessWidget {
                 ? answerText
                 : assessmentFlow
                 ? 'Keep going. Finish all 10 questions to see your final score.'
-                : 'Try again and pick the best answer to continue.',
+                : 'Read the explanation, then restart from Question 1.',
             style: Theme.of(context).textTheme.bodyLarge,
           ),
           if (explanation.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(
               explanation,
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: AppPalette.textMuted),
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: LearningColors.muted(context),
+              ),
             ),
           ],
         ],
@@ -3676,76 +3952,6 @@ class _ConfettiBurstPainter extends CustomPainter {
     return oldDelegate.progress != progress ||
         oldDelegate.particles != particles ||
         oldDelegate.sparks != sparks;
-  }
-}
-
-class _RoundButton extends StatelessWidget {
-  const _RoundButton({required this.icon, required this.onTap});
-
-  final IconData icon;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: Ink(
-        width: 46,
-        height: 46,
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.76),
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Icon(icon, color: AppPalette.navy),
-      ),
-    );
-  }
-}
-
-class _TagPill extends StatelessWidget {
-  const _TagPill({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.76),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        label,
-        style: Theme.of(
-          context,
-        ).textTheme.titleSmall?.copyWith(color: AppPalette.navy),
-      ),
-    );
-  }
-}
-
-class _StatPill extends StatelessWidget {
-  const _StatPill({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.82),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        label,
-        style: Theme.of(
-          context,
-        ).textTheme.bodySmall?.copyWith(color: AppPalette.navy),
-      ),
-    );
   }
 }
 
@@ -3895,51 +4101,12 @@ class _EssaySentenceCard extends StatelessWidget {
             Text(
               body,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: isLocked ? AppPalette.textMuted : AppPalette.navy,
+                color: isLocked
+                    ? LearningColors.muted(context)
+                    : LearningColors.ink(context),
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _EssayOptionChip extends StatelessWidget {
-  const _EssayOptionChip({
-    required this.label,
-    required this.selected,
-    required this.enabled,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final bool enabled;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = selected
-        ? const [AppPalette.primaryBlue, AppPalette.aqua]
-        : const [Color(0xFFE7ECF5), Color(0xFFD8E2F0)];
-    return Opacity(
-      opacity: enabled ? 1 : 0.55,
-      child: InkWell(
-        onTap: enabled ? onTap : null,
-        borderRadius: BorderRadius.circular(16),
-        child: Ink(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(colors: colors),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Text(
-            label,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: selected ? Colors.white : AppPalette.navy,
-            ),
-          ),
         ),
       ),
     );

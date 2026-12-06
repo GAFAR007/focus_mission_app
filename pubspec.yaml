@@ -67,6 +67,19 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/Inter-400.ttf
+          weight: 400
+        - asset: assets/Inter-600.ttf
+          weight: 600
+        - asset: assets/Inter-700.ttf
+          weight: 700
+        - asset: assets/Inter-800.ttf
+          weight: 800
+        - asset: assets/Inter-900.ttf
+          weight: 900
 
   # To add assets to your application, add an assets section, like this:
   assets:

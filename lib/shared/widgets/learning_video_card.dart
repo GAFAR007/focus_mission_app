@@ -16,6 +16,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../../core/constants/app_palette.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/constants/app_spacing.dart';
 import '../../core/utils/youtube_video.dart';
 
@@ -73,8 +74,10 @@ class _LearningVideoCardState extends State<LearningVideoCard> {
       width: double.infinity,
       padding: const EdgeInsets.all(AppSpacing.item),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFFFFF7F4), Color(0xFFFFE9E4)],
+        gradient: LinearGradient(
+          colors: LearningColors.isDark(context)
+              ? [LearningColors.cream(context), LearningColors.cream(context)]
+              : const [Color(0xFFFFF7F4), Color(0xFFFFE9E4)],
         ),
         borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
         border: Border.all(color: const Color(0xFFFFC9BF)),
@@ -87,15 +90,15 @@ class _LearningVideoCardState extends State<LearningVideoCard> {
             children: [
               Text(
                 'YouTube learning video',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleSmall?.copyWith(color: AppPalette.navy),
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  color: LearningColors.ink(context),
+                ),
               ),
               const SizedBox(height: 4),
               Text(
                 LearningVideoPlacements.label(widget.placement),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: const Color(0xFF8B4C45),
+                  color: LearningColors.muted(context),
                   fontWeight: FontWeight.w700,
                 ),
               ),

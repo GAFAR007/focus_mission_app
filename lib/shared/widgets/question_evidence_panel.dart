@@ -15,6 +15,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../../core/theme/app_theme.dart';
 
 import '../../core/utils/focus_mission_api.dart';
 import '../models/focus_mission_models.dart';
@@ -228,7 +229,9 @@ class _QuestionEvidencePanelState extends State<QuestionEvidencePanel> {
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFFF5F9FF),
+        color: Theme.of(context).extension<LearningWorkspaceStyle>() == null
+            ? const Color(0xFFF5F9FF)
+            : LearningColors.surface(context),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: const Color(0xFFD8E5F5)),
       ),
@@ -318,7 +321,7 @@ class _QuestionEvidencePanelState extends State<QuestionEvidencePanel> {
       padding: const EdgeInsets.only(bottom: 8),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: LearningColors.surface(context),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: const Color(0xFFDCE6F3)),
         ),

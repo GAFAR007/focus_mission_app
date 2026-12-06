@@ -11,11 +11,11 @@
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:focus_mission_app/core/utils/focus_mission_api.dart';
 import 'package:focus_mission_app/features/teacher/presentation/mission_builder_sheet.dart';
@@ -27,6 +27,111 @@ import 'package:http/testing.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final publish in [false, true]) {
+    testWidgets(
+      'review ${publish ? 'publish' : 'save draft'} sends edits for every question',
+      (tester) async {
+        await _setViewport(tester, const Size(1440, 1100));
+        Map<String, dynamic>? saved;
+        final api = FocusMissionApi(
+          client: MockClient((request) async {
+            if (request.method == 'PATCH') {
+              saved = jsonDecode(request.body) as Map<String, dynamic>;
+              expect(request.url.path, endsWith('/teacher/missions/mission-1'));
+              expect(request.headers['authorization'], 'Bearer teacher-token');
+              return http.Response(
+                jsonEncode({
+                  'mission': {'id': 'mission-1', ...saved!},
+                }),
+                200,
+              );
+            }
+            return http.Response(
+              jsonEncode({'certifications': [], 'files': [], 'references': []}),
+              200,
+            );
+          }),
+        );
+        final base = _draft();
+        await _openReviewDraft(
+          tester,
+          apiOverride: api,
+          draft: base.copyWith(
+            sourceUnitText:
+                'Businesses use websites to sell products, receive secure payments and communicate with customers online.',
+            questions: List.generate(
+              5,
+              (index) => base.questions.first.copyWith(id: 'q$index'),
+            ),
+          ),
+        );
+        final question = find
+            .byWidgetPredicate(
+              (widget) =>
+                  widget is TextField &&
+                  widget.controller?.text == 'What is an online business?',
+            )
+            .first;
+        await tester.ensureVisible(question);
+        await tester.enterText(question, 'Teacher edited question one');
+        FocusManager.instance.primaryFocus?.unfocus();
+        tester.testTextInput.hide();
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Q2'));
+        await tester.tap(find.text('Q2'));
+        await tester.pumpAndSettle();
+        final action = find
+            .text(publish ? 'Publish Mission' : 'Save Draft')
+            .first;
+        await tester.ensureVisible(action);
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        expect(saved, isNotNull);
+        expect(saved!['status'], publish ? 'published' : 'draft');
+        expect(saved!['questions'], hasLength(5));
+        expect(saved!['questions'][0]['prompt'], 'Teacher edited question one');
+        expect(saved!['questions'][1]['prompt'], 'What is an online business?');
+        expect(find.text('Review Draft'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+  for (final teacher in [true, false]) {
+    testWidgets(
+      '${teacher ? 'teacher' : 'student'} draft export retains its callback',
+      (tester) async {
+        await _setViewport(tester, const Size(1440, 1100));
+        String? exported;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+              if (call.method == 'Clipboard.setData') {
+                exported = (call.arguments as Map)['text'] as String;
+              }
+              return null;
+            });
+        addTearDown(
+          () => TestDefaultBinaryMessengerBinding
+              .instance
+              .defaultBinaryMessenger
+              .setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+        await _openReviewDraft(tester);
+        final action = find
+            .text(teacher ? 'Download Teacher Copy' : 'Download Student Copy')
+            .first;
+        await tester.ensureVisible(action);
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        // WHY: Native widget tests exercise the existing clipboard fallback;
+        // browser download delivery remains a separate signed-in acceptance check.
+        expect(exported, contains('What is an online business?'));
+        expect(exported, contains('Online trade'));
+        expect(find.textContaining('copied to clipboard.'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   for (final spec in [
     ('QUESTIONS', 5),
@@ -69,10 +174,20 @@ void main() {
             : null,
       );
       await _openReviewDraft(tester, draft: draft);
+      // WHY: Only the active question is visible in the reference editor; all
+      // original picture controls remain mounted and reachable by navigation.
+      expect(find.byType(QuestionPictureEditor), findsOneWidget);
       expect(
-        find.byType(QuestionPictureEditor),
+        find.byType(QuestionPictureEditor, skipOffstage: false),
         findsNWidgets(spec.$2 == 0 ? 1 : spec.$2),
       );
+      for (var index = 1; index < spec.$2; index++) {
+        final question = find.text('Q${index + 1}');
+        await tester.ensureVisible(question);
+        await tester.tap(question);
+        await tester.pumpAndSettle();
+        expect(find.byType(QuestionPictureEditor), findsOneWidget);
+      }
       expect(tester.takeException(), isNull);
     });
   }

@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/constants/app_palette.dart';
 import '../../core/constants/app_spacing.dart';
+import '../../core/theme/app_theme.dart';
 
 class SoftPanel extends StatelessWidget {
   const SoftPanel({
@@ -35,12 +36,35 @@ class SoftPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final learning =
+        Theme.of(context).extension<LearningWorkspaceStyle>() != null;
+    final dark = learning && LearningColors.isDark(context);
+    // WHY: Keep reading cards light against the navy canvas; tinted blue and
+    // golden guidance cards provide hierarchy without making every panel dark.
+    final requested = colors?.first;
+    final cream =
+        requested == LearningColors.cream(context) ||
+        requested != null &&
+            requested.r > 0.9 &&
+            requested.g > 0.85 &&
+            requested.b < 0.96;
+    final fill = dark
+        ? (cream
+              ? LearningColors.cream(context)
+              : colors != null && requested != LearningColors.surface(context)
+              ? const Color(0xFFEAF1FA)
+              : LearningColors.surface(context))
+        : colors?.length == 1
+        ? colors!.first
+        : learning && colors == null
+        ? Colors.white
+        : null;
     return Container(
       margin: margin,
       padding: padding,
       decoration: BoxDecoration(
-        color: solid ? (colors?.first ?? AppPalette.surface) : null,
-        gradient: solid
+        color: fill ?? (solid ? (colors?.first ?? AppPalette.surface) : null),
+        gradient: solid || fill != null
             ? null
             : LinearGradient(
                 colors:
@@ -53,14 +77,28 @@ class SoftPanel extends StatelessWidget {
                 end: Alignment.bottomRight,
               ),
         borderRadius: BorderRadius.circular(
-          solid ? AppSpacing.radiusMd : AppSpacing.radiusXl,
+          learning
+              ? 22
+              : solid
+              ? AppSpacing.radiusMd
+              : AppSpacing.radiusXl,
         ),
         border: Border.all(
-          color: solid
+          color: learning
+              ? LearningColors.border(context)
+              : solid
               ? AppPalette.navy.withValues(alpha: 0.18)
               : Colors.white.withValues(alpha: 0.65),
         ),
-        boxShadow: solid
+        boxShadow: learning
+            ? const [
+                BoxShadow(
+                  color: Color(0x143B639C),
+                  blurRadius: 24,
+                  offset: Offset(0, 10),
+                ),
+              ]
+            : solid
             ? const []
             : const [
                 BoxShadow(

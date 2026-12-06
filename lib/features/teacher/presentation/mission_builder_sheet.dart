@@ -9,7 +9,7 @@
  * Collect the lesson text, call the draft or preview APIs, let the teacher edit
  * the mission content, then save or publish through teacher endpoints. Daily
  * format presets share one responsive setup, source, and certification workspace
- * framed by solid navy headers and white working surfaces.
+ * using the shared blue, white and cream learning workspace in both appearances.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
@@ -21,6 +21,7 @@ import 'package:flutter/services.dart';
 
 import '../../../core/constants/app_palette.dart';
 import '../../../core/constants/app_spacing.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/constants/task_focus_codes.dart';
 import '../../../core/utils/download_text_file.dart';
 import '../../../core/utils/focus_mission_api.dart';
@@ -28,6 +29,7 @@ import '../../../core/utils/youtube_video.dart';
 import '../../../shared/models/focus_mission_models.dart';
 import '../../../shared/models/mission_display_name.dart';
 import '../../../shared/widgets/essay_question_panel.dart';
+import '../../../shared/widgets/focus_scaffold.dart';
 import '../../../shared/widgets/learning_video_card.dart';
 import '../../../shared/widgets/question_evidence_panel.dart';
 import '../../../shared/widgets/question_picture_editor.dart';
@@ -38,9 +40,7 @@ import 'population_source_dialog.dart';
 // Solid editor surfaces are local to this teacher workspace.
 const _builderNavy = Color(0xFF1F315D);
 const _builderSlate = Color(0xFF263B66);
-const _builderCanvas = Color(0xFFF7F9FC);
 const _builderBorder = Color(0xFFC7D0DE);
-const _builderMuted = Color(0xFF526079);
 
 // Entry presets share the same controllers, generation and review workflow.
 enum DailyMissionFormat {
@@ -67,7 +67,6 @@ Future<MissionPayload?> showMissionBuilderSheet(
   MissionPayload? initialDraft,
 }) {
   final viewport = MediaQuery.sizeOf(context);
-  final isCompact = viewport.width < 700;
   return showModalBottomSheet<MissionPayload>(
     context: context,
     isScrollControlled: true,
@@ -76,33 +75,10 @@ Future<MissionPayload?> showMissionBuilderSheet(
     enableDrag: false,
     backgroundColor: Colors.transparent,
     constraints: BoxConstraints(
-      maxWidth: isCompact
-          ? viewport.width
-          : initialDraft == null
-          ? (viewport.width * 0.96).clamp(0.0, 1200.0)
-          : viewport.width * 0.96,
+      maxWidth: viewport.width,
       maxHeight: viewport.height,
     ),
-    builder: (_) => Theme(
-      data: Theme.of(context).copyWith(
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: Colors.white,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 14,
-          ),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: _builderBorder),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: _builderNavy, width: 2),
-          ),
-        ),
-      ),
+    builder: (_) => LearningWorkspace(
       child: _MissionBuilderSheet(
         session: session,
         student: student,
@@ -315,260 +291,341 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
     return PopScope(
       canPop: _allowPop,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) {
-          _requestClose();
-        }
+        if (!didPop) _requestClose();
       },
       child: SafeArea(
         child: FractionallySizedBox(
-          heightFactor: isCompact ? 1 : 0.96,
+          heightFactor: 1,
           widthFactor: 1,
           child: Container(
-            clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              color: _builderNavy,
-              borderRadius: isCompact
-                  ? BorderRadius.zero
-                  : BorderRadius.circular(20),
-              border: Border.all(color: _builderNavy),
+              gradient: LinearGradient(
+                colors: LearningColors.isDark(context)
+                    ? const [Color(0xFF18283D), Color(0xFF22384F)]
+                    : const [Color(0xFFE9F6FF), Color(0xFFE1EEFF)],
+              ),
             ),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    pagePadding,
-                    10,
-                    pagePadding,
-                    14,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          TextButton.icon(
-                            onPressed: _requestClose,
-                            icon: const Icon(Icons.arrow_back_rounded),
-                            label: const Text('Back'),
-                            style: TextButton.styleFrom(
-                              foregroundColor: Colors.white,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              !_hasDraft
-                                  ? 'Build $_formatLabel Mission'
-                                  : _isPublishedMission
-                                  ? 'Edit Mission'
-                                  : 'Review Draft',
-                              style:
-                                  (isCompact
-                                          ? Theme.of(
-                                              context,
-                                            ).textTheme.titleLarge
-                                          : Theme.of(
-                                              context,
-                                            ).textTheme.headlineSmall)
-                                      ?.copyWith(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                            ),
-                          ),
-                          if (_hasDraft && !isCompact) ...[
-                            _InfoPill(
-                              label: _draftMission!.isDraft
-                                  ? 'Draft only'
-                                  : 'Live mission',
-                            ),
-                            const SizedBox(width: 10),
-                          ],
-                          _TopButton(
-                            icon: Icons.close_rounded,
-                            onTap: _requestClose,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        !_hasDraft
-                            ? _isTheoryDraft
-                                  ? 'Prepare 2–5 short-answer questions, then review before publishing.'
-                                  : _isEssayDraft
-                                  ? 'Prepare guided A/B/C/D essay work, then review before publishing.'
-                                  : 'Prepare 5 or 8 objective questions, then review before publishing.'
-                            : _isPublishedMission
-                            ? 'This mission is already live. Update the wording, answers, learning videos, or teacher note here, then save the changes.'
-                            : 'The student cannot begin this mission until you publish it. Review the draft, tune the questions, and then publish when it is ready.',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: const Color(0xFFDCE4F2),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  width: double.infinity,
-                  padding: EdgeInsets.symmetric(
-                    horizontal: pagePadding,
-                    vertical: 8,
-                  ),
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    border: Border(bottom: BorderSide(color: _builderBorder)),
-                  ),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      _InfoPill(label: widget.student.name),
-                      _InfoPill(label: widget.subject.name),
-                      _InfoPill(label: _selectedSessionType.toUpperCase()),
-                      _InfoPill(label: _formatTargetDate(_resolvedTargetDate)),
-                      if (_selectedTaskCodes.isNotEmpty)
-                        _InfoPill(
-                          label: 'Task Focus: ${_selectedTaskCodes.join(', ')}',
-                        ),
-                      if (_hasDraft && isCompact)
-                        _InfoPill(
-                          label: _draftMission!.isDraft
-                              ? 'Draft only'
-                              : 'Live mission',
-                        ),
-                      TextButton.icon(
-                        onPressed: _isSaving || _isGenerating
-                            ? null
-                            : _openMissionDatePicker,
-                        icon: const Icon(
-                          Icons.calendar_month_rounded,
-                          size: 16,
-                        ),
-                        label: const Text('Change mission date'),
-                        style: TextButton.styleFrom(
-                          foregroundColor: _builderNavy,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (_errorMessage != null) ...[
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 10,
-                    ),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFFFF8F3),
-                      border: Border(
-                        left: BorderSide(color: Color(0xFF986000), width: 3),
-                      ),
-                    ),
-                    child: Text(
-                      _errorMessage!,
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                  ),
-                ],
-                if (_isTargetDateInPast) ...[
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 10,
-                    ),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFFFF8F3),
-                      border: Border(
-                        left: BorderSide(color: Color(0xFF986000), width: 3),
-                      ),
-                    ),
-                    child: Text(
-                      'Teachers can only prepare missions for today or an upcoming class date. Pick a future lesson date before generating or publishing.',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                  ),
-                ],
+                const LearningBrandBar(),
                 Expanded(
-                  child: Container(
-                    color: _builderCanvas,
+                  child: SingleChildScrollView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: EdgeInsets.fromLTRB(
-                      pagePadding,
-                      12,
-                      pagePadding,
-                      0,
+                      isCompact ? 12 : 60,
+                      28,
+                      isCompact ? 12 : 60,
+                      AppSpacing.section + bottomPadding,
                     ),
-                    child: SingleChildScrollView(
-                      keyboardDismissBehavior:
-                          ScrollViewKeyboardDismissBehavior.onDrag,
-                      padding: EdgeInsets.only(
-                        bottom: AppSpacing.section + bottomPadding,
-                      ),
-                      child: Form(
-                        key: _formKey,
-                        child: LayoutBuilder(
-                          builder: (context, constraints) {
-                            if (!_hasDraft) {
-                              return _buildCreationWorkspace(
-                                context,
-                                constraints.maxWidth,
-                              );
-                            }
-                            final useWorkspaceColumns =
-                                _hasDraft && constraints.maxWidth >= 1050;
-                            if (useWorkspaceColumns) {
-                              // WHY: Wide screens reserve readable question
-                              // width while keeping settings and publish actions
-                              // visible in a clear secondary column.
-                              return Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    flex: 7,
-                                    child: _buildDraftPreview(context),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1390),
+                        child: Form(
+                          key: _formKey,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              LearningPageHeading(
+                                title: 'Teacher Draft',
+                                subtitle:
+                                    'Edit, populate, save and preview draft missions in the shared workspace.',
+                                objective:
+                                    '${_selectedTaskCodes.join(' · ')} · ${widget.subject.name}',
+                                teacher: true,
+                              ),
+                              LearningActivityStrip(
+                                label: 'Teacher Draft',
+                                details: [
+                                  widget.subject.name,
+                                  _formatLabel,
+                                  widget.student.name,
+                                ],
+                              ),
+                              SoftPanel(
+                                padding: EdgeInsets.zero,
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Padding(
+                                      padding: EdgeInsets.fromLTRB(
+                                        pagePadding,
+                                        10,
+                                        pagePadding,
+                                        14,
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              TextButton.icon(
+                                                onPressed: _requestClose,
+                                                icon: const Icon(
+                                                  Icons.arrow_back_rounded,
+                                                ),
+                                                label: const Text('Back'),
+                                                style: TextButton.styleFrom(
+                                                  foregroundColor:
+                                                      LearningColors.ink(
+                                                        context,
+                                                      ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  !_hasDraft
+                                                      ? 'Build $_formatLabel Mission'
+                                                      : _isPublishedMission
+                                                      ? 'Edit Mission'
+                                                      : 'Review Draft',
+                                                  style:
+                                                      (isCompact
+                                                              ? Theme.of(
+                                                                      context,
+                                                                    )
+                                                                    .textTheme
+                                                                    .titleLarge
+                                                              : Theme.of(
+                                                                      context,
+                                                                    )
+                                                                    .textTheme
+                                                                    .headlineSmall)
+                                                          ?.copyWith(
+                                                            color:
+                                                                LearningColors.ink(
+                                                                  context,
+                                                                ),
+                                                            fontWeight:
+                                                                FontWeight.w800,
+                                                          ),
+                                                ),
+                                              ),
+                                              if (_hasDraft && !isCompact) ...[
+                                                _InfoPill(
+                                                  label: _draftMission!.isDraft
+                                                      ? 'Draft only'
+                                                      : 'Live mission',
+                                                ),
+                                                const SizedBox(width: 10),
+                                              ],
+                                              _TopButton(
+                                                icon: Icons.close_rounded,
+                                                onTap: _requestClose,
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            !_hasDraft
+                                                ? _isTheoryDraft
+                                                      ? 'Prepare 2–5 short-answer questions, then review before publishing.'
+                                                      : _isEssayDraft
+                                                      ? 'Prepare guided A/B/C/D essay work, then review before publishing.'
+                                                      : 'Prepare 5 or 8 objective questions, then review before publishing.'
+                                                : _isPublishedMission
+                                                ? 'This mission is already live. Update the wording, answers, learning videos, or teacher note here, then save the changes.'
+                                                : 'The student cannot begin this mission until you publish it. Review the draft, tune the questions, and then publish when it is ready.',
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodyMedium
+                                                ?.copyWith(
+                                                  color: LearningColors.muted(
+                                                    context,
+                                                  ),
+                                                ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Container(
+                                      width: double.infinity,
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: pagePadding,
+                                        vertical: 8,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: LearningColors.surface(context),
+                                        border: const Border(
+                                          bottom: BorderSide(
+                                            color: _builderBorder,
+                                          ),
+                                        ),
+                                      ),
+                                      child: Wrap(
+                                        spacing: 8,
+                                        runSpacing: 4,
+                                        children: [
+                                          _InfoPill(label: widget.student.name),
+                                          _InfoPill(label: widget.subject.name),
+                                          _InfoPill(
+                                            label: _selectedSessionType
+                                                .toUpperCase(),
+                                          ),
+                                          _InfoPill(
+                                            label: _formatTargetDate(
+                                              _resolvedTargetDate,
+                                            ),
+                                          ),
+                                          if (_selectedTaskCodes.isNotEmpty)
+                                            _InfoPill(
+                                              label:
+                                                  'Task Focus: ${_selectedTaskCodes.join(', ')}',
+                                            ),
+                                          if (_hasDraft && isCompact)
+                                            _InfoPill(
+                                              label: _draftMission!.isDraft
+                                                  ? 'Draft only'
+                                                  : 'Live mission',
+                                            ),
+                                          TextButton.icon(
+                                            onPressed:
+                                                _isSaving || _isGenerating
+                                                ? null
+                                                : _openMissionDatePicker,
+                                            icon: const Icon(
+                                              Icons.calendar_month_rounded,
+                                              size: 16,
+                                            ),
+                                            label: const Text(
+                                              'Change mission date',
+                                            ),
+                                            style: TextButton.styleFrom(
+                                              foregroundColor: _builderNavy,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 18),
+
+                              if (_errorMessage != null) ...[
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 10,
                                   ),
-                                  const SizedBox(width: AppSpacing.section),
-                                  SizedBox(
-                                    width: 390,
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        _buildMissionSetup(context),
-                                        const SizedBox(
-                                          height: AppSpacing.section,
-                                        ),
-                                        _buildActionSection(
-                                          context,
-                                          isAssessmentPublishLockedForActions:
-                                              isAssessmentPublishLockedForActions,
-                                        ),
-                                      ],
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFFFF8F3),
+                                    border: Border(
+                                      left: BorderSide(
+                                        color: Color(0xFF986000),
+                                        width: 3,
+                                      ),
                                     ),
                                   ),
-                                ],
-                              );
-                            }
-
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _buildMissionSetup(context),
-                                if (_hasDraft) ...[
-                                  const SizedBox(height: AppSpacing.section),
-                                  _buildDraftPreview(context),
-                                ],
-                                const SizedBox(height: AppSpacing.section),
-                                _buildActionSection(
-                                  context,
-                                  isAssessmentPublishLockedForActions:
-                                      isAssessmentPublishLockedForActions,
+                                  child: Text(
+                                    _errorMessage!,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodyMedium,
+                                  ),
                                 ),
                               ],
-                            );
-                          },
+                              if (_isTargetDateInPast) ...[
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 10,
+                                  ),
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFFFF8F3),
+                                    border: Border(
+                                      left: BorderSide(
+                                        color: Color(0xFF986000),
+                                        width: 3,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    'Teachers can only prepare missions for today or an upcoming class date. Pick a future lesson date before generating or publishing.',
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodyMedium,
+                                  ),
+                                ),
+                              ],
+                              LayoutBuilder(
+                                builder: (context, constraints) {
+                                  if (!_hasDraft) {
+                                    return _buildCreationWorkspace(
+                                      context,
+                                      constraints.maxWidth,
+                                    );
+                                  }
+                                  final useWorkspaceColumns =
+                                      _hasDraft && constraints.maxWidth >= 1050;
+                                  if (useWorkspaceColumns) {
+                                    // WHY: Wide screens reserve readable question
+                                    // width while keeping settings and publish actions
+                                    // visible in a clear secondary column.
+                                    return Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Expanded(
+                                          flex: 7,
+                                          child: _buildDraftPreview(context),
+                                        ),
+                                        const SizedBox(
+                                          width: AppSpacing.section,
+                                        ),
+                                        Expanded(
+                                          flex: 3,
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              _buildMissionSetup(context),
+                                              const SizedBox(
+                                                height: AppSpacing.section,
+                                              ),
+                                              _buildActionSection(
+                                                context,
+                                                isAssessmentPublishLockedForActions:
+                                                    isAssessmentPublishLockedForActions,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    );
+                                  }
+
+                                  return Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      // WHY: The active editor leads on phones,
+                                      // matching the reference while keeping setup
+                                      // and every publish control below it.
+                                      _buildDraftPreview(context),
+                                      const SizedBox(
+                                        height: AppSpacing.section,
+                                      ),
+                                      _buildMissionSetup(context),
+                                      const SizedBox(
+                                        height: AppSpacing.section,
+                                      ),
+                                      _buildActionSection(
+                                        context,
+                                        isAssessmentPublishLockedForActions:
+                                            isAssessmentPublishLockedForActions,
+                                      ),
+                                    ],
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -582,13 +639,16 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
     );
   }
 
+  int _activeQuestionIndex = 0;
+  final Map<int, GlobalKey> _questionAnchors = <int, GlobalKey>{};
+
   Widget _workingCard({required Widget child}) => Container(
     width: double.infinity,
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: _builderBorder),
+      color: LearningColors.surface(context),
+      borderRadius: BorderRadius.circular(24),
+      border: Border.all(color: LearningColors.border(context)),
     ),
     child: child,
   );
@@ -641,9 +701,9 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
   Widget _buildMissionSummary(BuildContext context) => Container(
     clipBehavior: Clip.antiAlias,
     decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: _builderBorder),
+      color: LearningColors.surface(context),
+      borderRadius: BorderRadius.circular(24),
+      border: Border.all(color: LearningColors.border(context)),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -698,9 +758,9 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
               const SizedBox(height: 8),
               Text(
                 _xpRewardPolicySummary,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: LearningColors.muted(context),
+                ),
               ),
               if (_selectedSubjectCertification != null) ...[
                 const Divider(height: 24),
@@ -723,10 +783,10 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
         child: FilledButton.icon(
           key: const Key('generate-daily-mission'),
           style: FilledButton.styleFrom(
-            backgroundColor: _builderNavy,
+            backgroundColor: LearningColors.primary(context),
             foregroundColor: Colors.white,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(20),
             ),
             minimumSize: const Size(0, 48),
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
@@ -777,81 +837,88 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
       ),
     ];
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final twoColumns = constraints.maxWidth >= 640;
-            if (!twoColumns) {
-              return Column(
-                children: List.generate(actionButtons.length, (index) {
-                  return Padding(
-                    padding: EdgeInsets.only(
-                      bottom: index == actionButtons.length - 1 ? 0 : 10,
-                    ),
-                    child: actionButtons[index],
-                  );
-                }),
-              );
-            }
-
-            final rows = <Widget>[];
-            for (var index = 0; index < actionButtons.length; index += 2) {
-              final secondIndex = index + 1;
-              rows.add(
-                Padding(
-                  padding: EdgeInsets.only(
-                    bottom: secondIndex >= actionButtons.length ? 0 : 10,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(child: actionButtons[index]),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: secondIndex < actionButtons.length
-                            ? actionButtons[secondIndex]
-                            : const SizedBox.shrink(),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }
-            return Column(children: rows);
-          },
-        ),
-        if (!_isPublishedMission && isAssessmentPublishLockedForActions) ...[
-          const SizedBox(height: 8),
+    return _workingCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Text(
-            'Complete Task Focus to unlock publishing.',
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+            'Save, publish & download',
+            style: Theme.of(context).textTheme.titleMedium,
           ),
-        ],
-        if (!_isPublishedMission && _isAssessmentMode) ...[
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: _isSaving || _isTargetDateInPast
-                  ? null
-                  : () => _saveDraft(false),
-              icon: const Icon(Icons.auto_awesome_rounded, size: 16),
-              label: const Text('Draft Super Mission'),
-              style: TextButton.styleFrom(
-                minimumSize: const Size(0, 34),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
+          const SizedBox(height: 16),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final twoColumns = constraints.maxWidth >= 640;
+              if (!twoColumns) {
+                return Column(
+                  children: List.generate(actionButtons.length, (index) {
+                    return Padding(
+                      padding: EdgeInsets.only(
+                        bottom: index == actionButtons.length - 1 ? 0 : 10,
+                      ),
+                      child: actionButtons[index],
+                    );
+                  }),
+                );
+              }
+
+              final rows = <Widget>[];
+              for (var index = 0; index < actionButtons.length; index += 2) {
+                final secondIndex = index + 1;
+                rows.add(
+                  Padding(
+                    padding: EdgeInsets.only(
+                      bottom: secondIndex >= actionButtons.length ? 0 : 10,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(child: actionButtons[index]),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: secondIndex < actionButtons.length
+                              ? actionButtons[secondIndex]
+                              : const SizedBox.shrink(),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }
+              return Column(children: rows);
+            },
+          ),
+          if (!_isPublishedMission && isAssessmentPublishLockedForActions) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Complete Task Focus to unlock publishing.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: LearningColors.muted(context),
+              ),
+            ),
+          ],
+          if (!_isPublishedMission && _isAssessmentMode) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _isSaving || _isTargetDateInPast
+                    ? null
+                    : () => _saveDraft(false),
+                icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                label: const Text('Draft Super Mission'),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 34),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
         ],
-      ],
+      ),
     );
   }
 
@@ -864,8 +931,8 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
       children: [
         Text(
           'Mission setup',
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            color: _builderNavy,
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            color: LearningColors.ink(context),
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -875,10 +942,7 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
         TextFormField(
           key: const Key('mission-title'),
           controller: _titleController,
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-            color: _builderNavy,
-            fontWeight: FontWeight.w700,
-          ),
+          style: Theme.of(context).textTheme.bodyLarge,
           decoration: const InputDecoration(
             contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 12),
             hintText: 'P1 Objective Q5 or a custom title',
@@ -933,7 +997,7 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
               : 'Choose the work format. You can switch before generating.',
           style: Theme.of(
             context,
-          ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+          ).textTheme.bodySmall?.copyWith(color: LearningColors.muted(context)),
         ),
         const SizedBox(height: 12),
         Text('Task focus', style: Theme.of(context).textTheme.titleMedium),
@@ -961,7 +1025,7 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
               : 'Groq will target ${_selectedTaskCodes.join(', ')} while generating and regenerating this draft.',
           style: Theme.of(
             context,
-          ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+          ).textTheme.bodySmall?.copyWith(color: LearningColors.muted(context)),
         ),
         const SizedBox(height: 12),
         if (_draftFormat == 'ESSAY_BUILDER') ...[
@@ -1000,9 +1064,9 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
             _hasDraft
                 ? 'Essay mode locks after generation.'
                 : 'NORMAL targets around 10 sentences, STRETCH_15 around 15, and STRETCH_20 around 20.',
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: LearningColors.muted(context),
+            ),
           ),
         ],
         const SizedBox(height: 12),
@@ -1042,17 +1106,17 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
           const SizedBox(height: 8),
           Text(
             '5 questions for daily learning; 8 for revision.',
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: LearningColors.muted(context),
+            ),
           ),
           if (!canEditQuestionCount) ...[
             const SizedBox(height: 8),
             Text(
               'Question count is locked after generation so you can focus on editing the draft.',
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: LearningColors.muted(context),
+              ),
             ),
           ],
         ] else if (_draftFormat == 'THEORY') ...[
@@ -1069,9 +1133,9 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
                 const SizedBox(height: 8),
                 Text(
                   'Set how many quick theory-check questions Groq should draft from the uploaded or pasted unit text.',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: LearningColors.muted(context),
+                  ),
                 ),
                 const SizedBox(height: 12),
                 SliderTheme(
@@ -1101,20 +1165,22 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
                         : null,
                   ),
                 ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 12,
+                  runSpacing: 8,
                   children: [
                     Text(
                       '2 questions',
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: LearningColors.muted(context),
+                      ),
                     ),
                     Text(
                       '5 questions',
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: LearningColors.muted(context),
+                      ),
                     ),
                   ],
                 ),
@@ -1126,16 +1192,16 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
             !canEditQuestionCount
                 ? 'Question count is locked after generation. Use Add Question or Remove to adjust the saved theory draft within 2 to 5 questions.'
                 : 'Theory keeps a fixed 50 XP reward after teacher review and uses 2 to 5 fast-focus questions from the scanned unit text.',
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: LearningColors.muted(context),
+            ),
           ),
         ] else ...[
           Text(
             'Essay builder sentence and blank counts are dynamic and come from the generated draft targets.',
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: LearningColors.muted(context),
+            ),
           ),
         ],
         const SizedBox(height: 12),
@@ -1199,9 +1265,9 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
                   _showFullRawUploadText
                       ? 'This is the entire text extracted from the uploaded file.'
                       : 'This is the full original extracted text for ${_selectedTaskCodes.join(', ')} from your uploaded file.',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: LearningColors.muted(context),
+                  ),
                 ),
                 const SizedBox(height: 10),
                 Container(
@@ -1209,14 +1275,14 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
                   constraints: const BoxConstraints(maxHeight: 320),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.84),
+                    color: LearningColors.surface(context),
                     borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
                   ),
                   child: _taskSourcePreviewText.isEmpty
                       ? Text(
                           'No raw uploaded text is available yet for this draft. Upload the source file in this sheet to view the full scanned text.',
                           style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(color: _builderMuted),
+                              ?.copyWith(color: LearningColors.muted(context)),
                         )
                       : SingleChildScrollView(
                           child: SelectableText(
@@ -1236,9 +1302,9 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
         const SizedBox(height: 8),
         Text(
           'Use AI draft for lesson notes, or Populate to choose Upload File or Paste Text for structured content.',
-          style: Theme.of(
-            context,
-          ).textTheme.bodyMedium?.copyWith(color: _builderMuted),
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+            color: LearningColors.muted(context),
+          ),
         ),
         const SizedBox(height: 12),
         LayoutBuilder(
@@ -1349,7 +1415,7 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
           'Populate accepts Upload File or Paste Text. It keeps your wording and shows missing details for teacher review without AI.',
           style: Theme.of(
             context,
-          ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+          ).textTheme.bodySmall?.copyWith(color: LearningColors.muted(context)),
         ),
         if (_hasDraft && _rawUploadedSourceText.trim().isEmpty) ...[
           const SizedBox(height: 12),
@@ -1362,9 +1428,9 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
           const SizedBox(height: 8),
           Text(
             'One-click recovery for older drafts that were saved before full raw source text was persisted.',
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: LearningColors.muted(context),
+            ),
           ),
         ],
         if (_hasResolvedSource || _uploadedSource != null) ...[
@@ -1415,20 +1481,21 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
               : 'The selected source preview (or this text) is what Groq uses to generate the draft questions.',
           style: Theme.of(
             context,
-          ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+          ).textTheme.bodySmall?.copyWith(color: LearningColors.muted(context)),
         ),
         const SizedBox(height: 8),
         TextFormField(
           key: const Key('mission-source-text'),
           controller: _unitTextController,
-          style: Theme.of(
-            context,
-          ).textTheme.bodyLarge?.copyWith(color: _builderNavy, height: 1.5),
+          style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+            color: LearningColors.ink(context),
+            height: 1.5,
+          ),
           minLines: 5,
           maxLines: 10,
           decoration: InputDecoration(
             enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(20),
               borderSide: const BorderSide(color: _builderSlate),
             ),
             hintText:
@@ -1452,9 +1519,9 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
                 : _isPublishedMission
                 ? 'Paste fresh lesson text here or upload a new source file, then regenerate the question set before saving changes.'
                 : 'Paste fresh lesson text here or upload a new source file, then regenerate the draft with Groq.',
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: LearningColors.muted(context),
+            ),
           ),
           const SizedBox(height: 12),
           _BuilderActionButton(
@@ -1520,7 +1587,7 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
         Text(
           'Certification',
           style: Theme.of(context).textTheme.titleSmall?.copyWith(
-            color: _builderNavy,
+            color: LearningColors.ink(context),
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -1529,7 +1596,7 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
           certification.certificationLabel,
           style: Theme.of(
             context,
-          ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+          ).textTheme.bodySmall?.copyWith(color: LearningColors.muted(context)),
         ),
         const SizedBox(height: 8),
         Wrap(
@@ -1561,7 +1628,7 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
               : 'Remaining for ${widget.student.name}: ${certification.remainingTaskCodes.join(', ')}',
           style: Theme.of(
             context,
-          ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+          ).textTheme.bodySmall?.copyWith(color: LearningColors.muted(context)),
         ),
         const SizedBox(height: 8),
         Container(
@@ -1582,9 +1649,9 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
               const SizedBox(height: 4),
               Text(
                 helperText,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: _builderNavy),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: LearningColors.ink(context),
+                ),
               ),
             ],
           ),
@@ -1594,170 +1661,182 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
   }
 
   Widget _buildDraftPreview(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SoftPanel(
-          solid: true,
-          colors: const [Colors.white],
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: _builderNavy,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: const Icon(
-                  Icons.rate_review_rounded,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.item),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Draft preview',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Edit the teacher note, question wording, answer options, and correct answers before you publish this mission.',
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodyMedium?.copyWith(color: _builderMuted),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpacing.section),
-        Text('Teacher note', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
-        TextFormField(
-          controller: _teacherNoteController,
-          minLines: 2,
-          maxLines: 3,
-          decoration: const InputDecoration(
-            hintText:
-                'Add a short note for the student before the mission starts.',
-          ),
-        ),
-        const SizedBox(height: AppSpacing.section),
-        if (_draftFormat == 'ESSAY_BUILDER') ...[
+    return SoftPanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Text(
-            'Essay builder preview',
-            style: Theme.of(context).textTheme.titleMedium,
+            'Draft preview and teacher note',
+            style: Theme.of(context).textTheme.titleLarge,
           ),
+          const SizedBox(height: 18),
+          Text('Teacher note', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
-          Text(
-            'This guided essay draft will be used for A/B/C/D sentence building.',
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(color: _builderMuted),
-          ),
-          const SizedBox(height: AppSpacing.item),
-          _buildEssayBuilderPreview(context),
-        ] else ...[
-          Text(
-            _draftFormat == 'THEORY' ? 'Theory questions' : 'Draft questions',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            _draftFormat == 'THEORY'
-                ? 'Edit Learn First, the written-response prompt, the expected answer, and the minimum words required per question.'
-                : 'Choose the right answer for each question and tighten the wording where needed.',
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(color: _builderMuted),
-          ),
-          const SizedBox(height: AppSpacing.item),
-          ...List.generate(
-            _questionEditors.length,
-            (index) => Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.item),
-              child: Column(
-                children: [
-                  if (_draftFormat == 'THEORY')
-                    _TheoryQuestionEditorCard(
-                      index: index,
-                      editor: _questionEditors[index],
-                      canRemove:
-                          _questionEditors.length > _theoryQuestionCountMin,
-                      onRemove: () => _removeTheoryQuestion(index),
-                      onStudentUploadChanged: (value) {
-                        setState(
-                          () => _questionEditors[index].allowStudentUpload =
-                              value,
-                        );
-                      },
-                    )
-                  else
-                    _QuestionEditorCard(
-                      index: index,
-                      editor: _questionEditors[index],
-                      allowLearningVideo: !_isAssessmentMode,
-                      onCorrectIndexChanged: (value) {
-                        setState(
-                          () => _questionEditors[index].correctIndex = value,
-                        );
-                      },
-                      onStudentUploadChanged: (value) {
-                        setState(
-                          () => _questionEditors[index].allowStudentUpload =
-                              value,
-                        );
-                      },
-                    ),
-                  if ((_draftMission?.id ?? '').isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    QuestionEvidencePanel(
-                      api: widget.api,
-                      token: widget.session.token,
-                      missionId: _draftMission!.id,
-                      questionIndex: index,
-                      questionId: _questionEditors[index].id,
-                      asTeacher: true,
-                      allowUpload: true,
-                      title: 'Teacher evidence for question ${index + 1}',
-                    ),
-                  ],
-                ],
-              ),
+          TextFormField(
+            controller: _teacherNoteController,
+            minLines: 2,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              hintText:
+                  'Add a short note for the student before the mission starts.',
             ),
           ),
-          if (_draftFormat == 'THEORY') ...[
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Theory drafts must stay between $_theoryQuestionCountMin and $_theoryQuestionCountMax questions.',
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+          const SizedBox(height: AppSpacing.section),
+          if (_draftFormat == 'ESSAY_BUILDER') ...[
+            Text(
+              'Essay builder preview',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'This guided essay draft will be used for A/B/C/D sentence building.',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: LearningColors.muted(context),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.item),
+            _buildEssayBuilderPreview(context),
+          ] else ...[
+            Text(
+              _draftFormat == 'THEORY' ? 'Theory questions' : 'Draft questions',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _draftFormat == 'THEORY'
+                  ? 'Edit Learn First, the written-response prompt, the expected answer, and the minimum words required per question.'
+                  : 'Choose the right answer for each question and tighten the wording where needed.',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: LearningColors.muted(context),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.item),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: List.generate(
+                _questionEditors.length,
+                (index) => OutlinedButton(
+                  onPressed: () {
+                    setState(() => _activeQuestionIndex = index);
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      final target = _questionAnchors[index]?.currentContext;
+                      if (target != null) {
+                        // WHY: Scrolling keeps every controller and unsaved edit alive.
+                        Scrollable.ensureVisible(
+                          target,
+                          duration: const Duration(milliseconds: 250),
+                          alignment: 0.05,
+                        );
+                      }
+                    });
+                  },
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(38, 38),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    backgroundColor: index == _activeQuestionIndex
+                        ? LearningColors.primary(context)
+                        : LearningColors.surface(context),
+                    foregroundColor: index == _activeQuestionIndex
+                        ? Colors.white
+                        : LearningColors.ink(context),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: Text('Q${index + 1}'),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            ...List.generate(
+              _questionEditors.length,
+              (index) => Offstage(
+                offstage:
+                    index !=
+                    _activeQuestionIndex.clamp(0, _questionEditors.length - 1),
+                child: Padding(
+                  key: _questionAnchors.putIfAbsent(index, () => GlobalKey()),
+                  padding: const EdgeInsets.only(bottom: AppSpacing.item),
+                  child: Column(
+                    children: [
+                      if (_draftFormat == 'THEORY')
+                        _TheoryQuestionEditorCard(
+                          index: index,
+                          editor: _questionEditors[index],
+                          canRemove:
+                              _questionEditors.length > _theoryQuestionCountMin,
+                          onRemove: () => _removeTheoryQuestion(index),
+                          onStudentUploadChanged: (value) {
+                            setState(
+                              () => _questionEditors[index].allowStudentUpload =
+                                  value,
+                            );
+                          },
+                        )
+                      else
+                        _QuestionEditorCard(
+                          index: index,
+                          editor: _questionEditors[index],
+                          allowLearningVideo: !_isAssessmentMode,
+                          onCorrectIndexChanged: (value) {
+                            setState(
+                              () =>
+                                  _questionEditors[index].correctIndex = value,
+                            );
+                          },
+                          onStudentUploadChanged: (value) {
+                            setState(
+                              () => _questionEditors[index].allowStudentUpload =
+                                  value,
+                            );
+                          },
+                        ),
+                      if ((_draftMission?.id ?? '').isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        QuestionEvidencePanel(
+                          api: widget.api,
+                          token: widget.session.token,
+                          missionId: _draftMission!.id,
+                          questionIndex: index,
+                          questionId: _questionEditors[index].id,
+                          asTeacher: true,
+                          allowUpload: true,
+                          title: 'Teacher evidence for question ${index + 1}',
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-                const SizedBox(width: 12),
-                TextButton.icon(
-                  onPressed: _questionEditors.length >= _theoryQuestionCountMax
-                      ? null
-                      : _addTheoryQuestion,
-                  icon: const Icon(Icons.add_rounded),
-                  label: const Text('Add Question'),
-                ),
-              ],
+              ),
             ),
+            if (_draftFormat == 'THEORY') ...[
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Theory drafts must stay between $_theoryQuestionCountMin and $_theoryQuestionCountMax questions.',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: LearningColors.muted(context),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  TextButton.icon(
+                    onPressed:
+                        _questionEditors.length >= _theoryQuestionCountMax
+                        ? null
+                        : _addTheoryQuestion,
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('Add Question'),
+                  ),
+                ],
+              ),
+            ],
           ],
         ],
-      ],
+      ),
     );
   }
 
@@ -1769,9 +1848,9 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
         colors: const [Colors.white],
         child: Text(
           'No essay builder draft is available yet. Generate the draft with Groq to see the guided sentences.',
-          style: Theme.of(
-            context,
-          ).textTheme.bodyMedium?.copyWith(color: _builderMuted),
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+            color: LearningColors.muted(context),
+          ),
         ),
       );
     }
@@ -1940,7 +2019,7 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
                         width: double.infinity,
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.72),
+                          color: LearningColors.surface(context),
                           borderRadius: BorderRadius.circular(16),
                         ),
                         child: Column(
@@ -1975,8 +2054,8 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
                                   style: Theme.of(context).textTheme.bodySmall
                                       ?.copyWith(
                                         color: entry.key == part.correctOption
-                                            ? _builderNavy
-                                            : _builderMuted,
+                                            ? LearningColors.ink(context)
+                                            : LearningColors.muted(context),
                                         fontWeight:
                                             entry.key == part.correctOption
                                             ? FontWeight.w700
@@ -4507,9 +4586,9 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
       backgroundColor: Colors.transparent,
       builder: (context) => SafeArea(
         child: Container(
-          decoration: const BoxDecoration(
-            color: _builderCanvas,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          decoration: BoxDecoration(
+            color: LearningColors.surface(context),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
           ),
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.screen),
@@ -4524,9 +4603,9 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
                 const SizedBox(height: 6),
                 Text(
                   'Only timetable slots for ${widget.subject.name} are listed.',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: LearningColors.muted(context),
+                  ),
                 ),
                 const SizedBox(height: AppSpacing.item),
                 Flexible(
@@ -4553,7 +4632,7 @@ class _MissionBuilderSheetState extends State<_MissionBuilderSheet> {
                             decoration: BoxDecoration(
                               color: selectedNow
                                   ? AppPalette.sky.withValues(alpha: 0.45)
-                                  : Colors.white.withValues(alpha: 0.78),
+                                  : LearningColors.surface(context),
                               borderRadius: BorderRadius.circular(
                                 AppSpacing.radiusMd,
                               ),
@@ -5198,9 +5277,9 @@ class _SourceReadinessCard extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       readiness.summary,
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodyMedium?.copyWith(color: _builderMuted),
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: LearningColors.muted(context),
+                      ),
                     ),
                   ],
                 ),
@@ -5283,9 +5362,9 @@ class _SourceReadinessCard extends StatelessWidget {
               isPopulateImport
                   ? 'Populate draft only imports fully structured files. Upload a cleaner worksheet or switch to Generate with AI if this file is lesson text only.'
                   : 'Upload a fuller PDF or add the missing detail in Unit text, then regenerate the draft.',
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: LearningColors.muted(context),
+              ),
             ),
           ],
         ],
@@ -5345,9 +5424,9 @@ class _SourceSummaryCard extends StatelessWidget {
                             ? 'The extracted file is ready for direct draft import.'
                             : 'AI will use the extracted text as the planning source.'
                       : '$sourceFileType · ${uploadedSource?.sourceKind ?? 'text extraction'}',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodyMedium?.copyWith(color: _builderMuted),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: LearningColors.muted(context),
+                  ),
                 ),
                 if (uploadedSource != null) ...[
                   const SizedBox(height: 10),
@@ -5427,9 +5506,9 @@ class _UnitPlanDraftCard extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       draft.unitPlan.unitSummary,
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodyMedium?.copyWith(color: _builderMuted),
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: LearningColors.muted(context),
+                      ),
                     ),
                   ],
                 ),
@@ -5714,19 +5793,20 @@ class _QuestionEditorCard extends StatelessWidget {
       ...editor.optionControllers,
     ]);
 
-    return SoftPanel(
-      solid: true,
-      colors: const [Colors.white],
+    // WHY: The shared draft surface already encloses this active editor;
+    // avoid an extra nested card so fields match the reference spacing.
+    return Padding(
+      padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Container(
-                width: 36,
-                height: 36,
+                width: 28,
+                height: 28,
                 decoration: BoxDecoration(
-                  color: _builderNavy,
+                  color: LearningColors.primary(context),
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Center(
@@ -5757,68 +5837,17 @@ class _QuestionEditorCard extends StatelessWidget {
             },
           ),
           const _EditorSectionLabel(
-            icon: Icons.menu_book_rounded,
-            label: 'LEARN FIRST',
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: editor.learningTextController,
-            minLines: 3,
-            maxLines: 4,
-            decoration: const InputDecoration(
-              hintText:
-                  'Teach first: explain the concept and clue the question will use before the student answers.',
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Text(
-              'If you rewrite Learn First, also rewrite the prompt, options, and correct answer before saving.',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: const Color(0xFF65749B),
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          AnimatedBuilder(
-            animation: reviewListenable,
-            builder: (context, child) {
-              final message = editor.learnFirstReviewError(
-                questionNumber: index + 1,
-              );
-              if (message == null) {
-                return const SizedBox.shrink();
-              }
-              return Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Text(
-                  message,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: const Color(0xFFB93B3B),
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: AppSpacing.item),
-          if (allowLearningVideo) ...[
-            const _EditorSectionLabel(
-              icon: Icons.ondemand_video_rounded,
-              label: 'LEARNING VIDEO',
-            ),
-            const SizedBox(height: 8),
-            _LearningVideoEditor(editor: editor),
-            const SizedBox(height: AppSpacing.item),
-          ],
-          const _EditorSectionLabel(
             icon: Icons.help_outline_rounded,
             label: 'QUESTION',
           ),
           const SizedBox(height: 8),
           TextField(
             controller: editor.promptController,
-            maxLines: 3,
+            style: Theme.of(
+              context,
+            ).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
+            minLines: 2,
+            maxLines: 4,
             decoration: const InputDecoration(
               hintText: 'Write the question prompt',
             ),
@@ -5883,6 +5912,62 @@ class _QuestionEditorCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.item),
+          const _EditorSectionLabel(
+            icon: Icons.menu_book_rounded,
+            label: 'LEARN FIRST',
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: editor.learningTextController,
+            minLines: 3,
+            maxLines: 4,
+            decoration: InputDecoration(
+              fillColor: LearningColors.cream(context),
+              hintText:
+                  'Teach first: explain the concept and clue the question will use before the student answers.',
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(
+              'If you rewrite Learn First, also rewrite the prompt, options, and correct answer before saving.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: const Color(0xFF65749B),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          AnimatedBuilder(
+            animation: reviewListenable,
+            builder: (context, child) {
+              final message = editor.learnFirstReviewError(
+                questionNumber: index + 1,
+              );
+              if (message == null) {
+                return const SizedBox.shrink();
+              }
+              return Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(
+                  message,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: const Color(0xFFB93B3B),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: AppSpacing.item),
+          if (allowLearningVideo) ...[
+            const _EditorSectionLabel(
+              icon: Icons.ondemand_video_rounded,
+              label: 'LEARNING VIDEO',
+            ),
+            const SizedBox(height: 8),
+            _LearningVideoEditor(editor: editor),
+            const SizedBox(height: AppSpacing.item),
+          ],
           _StudentUploadToggle(
             value: editor.allowStudentUpload,
             onChanged: onStudentUploadChanged,
@@ -5973,7 +6058,8 @@ class _TheoryQuestionEditorCard extends StatelessWidget {
             controller: editor.learningTextController,
             minLines: 4,
             maxLines: 6,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
+              fillColor: LearningColors.cream(context),
               hintText:
                   'LEARN FIRST: teach the idea, clue, and success criteria the student should use before writing.',
             ),
@@ -6024,6 +6110,7 @@ class _TheoryQuestionEditorCard extends StatelessWidget {
           const SizedBox(height: 8),
           TextField(
             controller: editor.promptController,
+            style: Theme.of(context).textTheme.titleLarge,
             minLines: 2,
             maxLines: 4,
             decoration: const InputDecoration(
@@ -6104,7 +6191,7 @@ class _StudentUploadToggle extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: const Color(0xFFF4F8FF),
+        color: LearningColors.surface(context),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: const Color(0xFFD6E3F5)),
       ),
@@ -6135,12 +6222,14 @@ class _EditorSectionLabel extends StatelessWidget {
       children: [
         Icon(icon, size: 19, color: AppPalette.primaryBlue),
         const SizedBox(width: 8),
-        Text(
-          label,
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-            color: _builderNavy,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 0.5,
+        Expanded(
+          child: Text(
+            label,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: LearningColors.ink(context),
+              fontWeight: FontWeight.w900,
+              letterSpacing: 0.5,
+            ),
           ),
         ),
       ],
@@ -6193,7 +6282,7 @@ class _LearningVideoEditorState extends State<_LearningVideoEditor> {
           'Recommended: use a focused 30-second to 2-minute learning clip.',
           style: Theme.of(
             context,
-          ).textTheme.bodySmall?.copyWith(color: _builderMuted),
+          ).textTheme.bodySmall?.copyWith(color: LearningColors.muted(context)),
         ),
         if (editor.learningVideoUrlController.text.trim().isNotEmpty) ...[
           const SizedBox(height: AppSpacing.item),
@@ -6255,14 +6344,14 @@ class _OptionBadge extends StatelessWidget {
       height: 34,
       decoration: BoxDecoration(
         color: AppPalette.sky.withValues(alpha: 0.28),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Center(
         child: Text(
           label,
           style: Theme.of(
             context,
-          ).textTheme.titleSmall?.copyWith(color: _builderNavy),
+          ).textTheme.titleSmall?.copyWith(color: LearningColors.ink(context)),
         ),
       ),
     );
@@ -6289,13 +6378,13 @@ class _CorrectOptionChip extends StatelessWidget {
         duration: const Duration(milliseconds: 180),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: selected ? _builderNavy : Colors.white,
+          color: selected ? _builderNavy : LearningColors.surface(context),
           borderRadius: BorderRadius.circular(999),
         ),
         child: Text(
           label,
           style: Theme.of(context).textTheme.titleSmall?.copyWith(
-            color: selected ? Colors.white : _builderNavy,
+            color: selected ? Colors.white : LearningColors.ink(context),
           ),
         ),
       ),
@@ -6311,18 +6400,16 @@ class _TopButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Ink(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: _builderSlate,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Icon(icon, color: Colors.white),
+    return IconButton(
+      tooltip: 'Close review draft',
+      onPressed: onTap,
+      style: IconButton.styleFrom(
+        minimumSize: const Size(44, 44),
+        backgroundColor: _builderSlate,
+        foregroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),
+      icon: Icon(icon),
     );
   }
 }
@@ -6337,15 +6424,15 @@ class _InfoPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: _builderBorder),
+        color: LearningColors.surface(context),
+        border: Border.all(color: LearningColors.border(context)),
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
         label,
         style: Theme.of(
           context,
-        ).textTheme.bodySmall?.copyWith(color: _builderNavy),
+        ).textTheme.bodySmall?.copyWith(color: LearningColors.ink(context)),
       ),
     );
   }
@@ -6367,20 +6454,20 @@ class _CountChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(20),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
         constraints: const BoxConstraints(minHeight: 44),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
-          color: selected ? _builderNavy : Colors.white,
-          borderRadius: BorderRadius.circular(10),
+          color: selected ? _builderNavy : LearningColors.surface(context),
+          borderRadius: BorderRadius.circular(20),
           border: Border.all(color: selected ? _builderNavy : _builderBorder),
         ),
         child: Text(
           label,
           style: Theme.of(context).textTheme.titleSmall?.copyWith(
-            color: selected ? Colors.white : _builderNavy,
+            color: selected ? Colors.white : LearningColors.ink(context),
           ),
         ),
       ),
@@ -6411,14 +6498,14 @@ class _SourceActionButton extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onPressed,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(20),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
           constraints: const BoxConstraints(minHeight: 76),
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: active ? _builderNavy : Colors.white,
-            borderRadius: BorderRadius.circular(12),
+            color: active ? _builderNavy : LearningColors.surface(context),
+            borderRadius: BorderRadius.circular(20),
             border: Border.all(color: active ? _builderNavy : _builderBorder),
           ),
           child: Row(
@@ -6427,7 +6514,9 @@ class _SourceActionButton extends StatelessWidget {
                 width: 42,
                 height: 42,
                 decoration: BoxDecoration(
-                  color: active ? _builderSlate : _builderCanvas,
+                  color: active
+                      ? _builderSlate
+                      : LearningColors.surface(context),
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Icon(
@@ -6435,8 +6524,8 @@ class _SourceActionButton extends StatelessWidget {
                   color: active
                       ? Colors.white
                       : enabled
-                      ? _builderNavy
-                      : _builderMuted,
+                      ? LearningColors.ink(context)
+                      : LearningColors.muted(context),
                 ),
               ),
               const SizedBox(width: 12),
@@ -6451,8 +6540,8 @@ class _SourceActionButton extends StatelessWidget {
                         color: active
                             ? Colors.white
                             : enabled
-                            ? _builderNavy
-                            : _builderMuted,
+                            ? LearningColors.ink(context)
+                            : LearningColors.muted(context),
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -6462,7 +6551,9 @@ class _SourceActionButton extends StatelessWidget {
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: active ? Colors.white : _builderMuted,
+                        color: active
+                            ? Colors.white
+                            : LearningColors.muted(context),
                         height: 1.3,
                       ),
                     ),
@@ -6532,11 +6623,11 @@ class _BuilderActionButton extends StatelessWidget {
     width: double.infinity,
     child: FilledButton(
       style: FilledButton.styleFrom(
-        backgroundColor: _builderNavy,
+        backgroundColor: LearningColors.primary(context),
         foregroundColor: Colors.white,
         minimumSize: const Size(0, 48),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),
       onPressed: onPressed,
       child: Text(label, textAlign: TextAlign.center),

@@ -2467,8 +2467,15 @@ class CompleteMissionResult {
     this.sessionXpAwarded = 0,
     this.theoryReviewStatus = '',
     this.theoryXpPending = false,
+    this.retryRequired = false,
+    this.correctAnswers = 0,
+    this.totalQuestions = 0,
+    this.requiredCorrect = 0,
   });
 
+  // WHY: A recorded attempt can request a retry without being a completion.
+  final bool retryRequired;
+  final int correctAnswers, totalQuestions, requiredCorrect;
   final AppUser student;
   final int subjectCompletionBonusXp;
   final DailyXpSummary dailyXp;
@@ -2481,6 +2488,10 @@ class CompleteMissionResult {
     final dailyXpJson = _asMap(json['dailyXp']);
     final sessionLog = _asMap(json['sessionLog']);
     return CompleteMissionResult(
+      retryRequired: json['retryRequired'] == true,
+      correctAnswers: _asInt(json['correctAnswers']),
+      totalQuestions: _asInt(json['totalQuestions']),
+      requiredCorrect: _asInt(json['requiredCorrect']),
       student: AppUser.fromJson(_asMap(json['student'])),
       subjectCompletionBonusXp: _asInt(dailyXpJson['subjectCompletionBonusXp']),
       dailyXp: DailyXpSummary.fromJson(dailyXpJson),

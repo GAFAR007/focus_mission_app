@@ -10,7 +10,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../core/constants/app_palette.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/focus_mission_api.dart';
 import '../models/focus_mission_models.dart';
 import 'soft_panel.dart';
@@ -107,7 +107,7 @@ class _EssayQuestionPanelState extends State<EssayQuestionPanel> {
           Text(
             'Essay question · Learning objective',
             style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              color: AppPalette.navy,
+              color: LearningColors.ink(context),
               fontWeight: FontWeight.w800,
             ),
           ),
@@ -132,7 +132,7 @@ class _EssayQuestionPanelState extends State<EssayQuestionPanel> {
                 child: Text(
                   '${outcome.taskCode} · ${outcome.available ? outcome.text : 'Learning objective not supplied yet.'}',
                   style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                    color: AppPalette.navy,
+                    color: LearningColors.ink(context),
                     fontWeight: FontWeight.w800,
                     height: 1.45,
                   ),
