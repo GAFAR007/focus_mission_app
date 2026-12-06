@@ -1,6 +1,28 @@
 {
-  "version": "2.22.0",
+  "version": "2.23.0",
   "releases": [
+    {
+      "version": "2.23.0",
+      "previousVersion": "2.22.0",
+      "releasedAt": "2026-12-06T04:12:59.793Z",
+      "title": "Multiple-choice support for Test and Exam essay builders",
+      "changes": {
+        "new": [
+          "Teachers can add four answer choices to essay-builder questions in Test and Exam drafts.",
+          "Students can switch between multiple choice and a written answer on supported essay-builder questions."
+        ],
+        "improved": [
+          "Selected essay choices use the existing autosave and answer-marking flow."
+        ],
+        "fixed": [
+          "Essay-builder imports retain supplied A–D options instead of discarding them."
+        ]
+      },
+      "source": {
+        "frontend": "6f5c5e34a7fe33e76d197cfcfe73cbaa62e024b6",
+        "backend": "f48e3f62aeb87672835a890e24503d8b8db5aaea"
+      }
+    },
     {
       "version": "2.22.0",
       "previousVersion": "2.21.1",
