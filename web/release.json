@@ -1,6 +1,26 @@
 {
-  "version": "2.24.0",
+  "version": "2.24.1",
   "releases": [
+    {
+      "version": "2.24.1",
+      "previousVersion": "2.24.0",
+      "releasedAt": "2026-12-06T05:41:46.250Z",
+      "title": "Paper controls and student answer typing",
+      "changes": {
+        "new": [],
+        "improved": [
+          "Manage paper imports, publishing, downloads, session recovery and unit links together.",
+          "Link a Test or Exam directly to an existing subject unit while retaining unsaved question edits."
+        ],
+        "fixed": [
+          "Blocked pasting into student written answers while keeping selection, copying and saved work available."
+        ]
+      },
+      "source": {
+        "frontend": "f2d52f61c46bfa0cc4bf6b608c6fd11046f18203",
+        "backend": "8eecc66812b323a0de4a2bd764ca90a2f87aa798"
+      }
+    },
     {
       "version": "2.24.0",
       "previousVersion": "2.23.0",
