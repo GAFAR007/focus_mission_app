@@ -2170,8 +2170,16 @@ void main() {
       find.byType(StandalonePaperLibraryScreen),
     );
     expect(library.student.id, 'student-b');
+    // WHY: The shared heading shows the selected learner in its own card.
     expect(
-      find.text('Student Beta · Review drafts and published questions.'),
+      find.descendant(
+        of: find.byType(StandalonePaperLibraryScreen),
+        matching: find.text('Student Beta'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Review drafts and published questions.'),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
