@@ -1,6 +1,28 @@
 {
-  "version": "2.23.0",
+  "version": "2.24.0",
   "releases": [
+    {
+      "version": "2.24.0",
+      "previousVersion": "2.23.0",
+      "releasedAt": "2026-12-06T05:12:46.057Z",
+      "title": "Tests and Exams in one workspace",
+      "changes": {
+        "new": [
+          "Choose existing learner units and Test or Exam papers directly in the paper library."
+        ],
+        "improved": [
+          "Edit drafts and switch between teacher and student copies on the same screen while retaining unsaved edits.",
+          "Filter and navigate all, multiple-choice and written questions without leaving the selected paper."
+        ],
+        "fixed": [
+          "Keep learner paper unit changes explicit and audited while preserving questions, attempts, marks and results."
+        ]
+      },
+      "source": {
+        "frontend": "cbb7a046326b0eb72ecfae8dfc576d7985d239a4",
+        "backend": "bfab365db84c1664e93d9c5860a9caf177d776d5"
+      }
+    },
     {
       "version": "2.23.0",
       "previousVersion": "2.22.0",
