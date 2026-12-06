@@ -90,6 +90,19 @@ class _PaperApi extends FocusMissionApi {
   bool rejectUnpublish = false;
   final updatedIds = <String>[];
   final unpublishedIds = <String>[];
+  final savedPictures = <String>[];
+
+  @override
+  Future<StandalonePaperDraft> updateStandalonePaperImage({
+    required String token,
+    required String paperId,
+    required int itemIndex,
+    required String imageDataUrl,
+    required String imageDescription,
+  }) async {
+    savedPictures.add('$paperId:$itemIndex');
+    return papers.firstWhere((p) => p.id == paperId);
+  }
 
   @override
   Future<StandalonePaperDraft> updateStandalonePaper({
@@ -202,6 +215,15 @@ Future<void> _tapText(WidgetTester tester, String label) async {
 Finder _previewText(String text) => find.byWidgetPredicate(
   (widget) => widget is SafeLinkText && widget.text == text,
 );
+
+bool _promptIsReadOnly(WidgetTester tester) => tester
+    .widget<TextField>(
+      find.descendant(
+        of: find.widgetWithText(TextFormField, 'Prompt'),
+        matching: find.byType(TextField),
+      ),
+    )
+    .readOnly;
 
 void main() {
   setUp(() => WidgetController.hitTestWarningShouldBeFatal = true);
@@ -375,18 +397,21 @@ void main() {
       await tester.pumpAndSettle();
       expect(_previewText('Which link works?'), findsOneWidget);
       await _tapText(tester, 'Edit draft');
-      expect(find.widgetWithText(TextFormField, 'Prompt'), findsNothing);
+      expect(_promptIsReadOnly(tester), true);
       await _tapText(tester, 'Unpublish Test to edit');
       expect(
         find.textContaining('Active sitting prevents unpublishing'),
         findsOneWidget,
       );
-      expect(find.widgetWithText(TextFormField, 'Prompt'), findsNothing);
+      expect(_promptIsReadOnly(tester), true);
       expect(api.unpublishedIds, isEmpty);
+      await _tapText(tester, 'Save picture');
+      expect(api.savedPictures, ['test-live:0']);
       api.rejectUnpublish = false;
       await _tapText(tester, 'Unpublish Test to edit');
       expect(api.unpublishedIds, ['test-live']);
       expect(find.widgetWithText(TextFormField, 'Prompt'), findsOneWidget);
+      expect(_promptIsReadOnly(tester), false);
       expect(tester.takeException(), isNull);
     },
   );

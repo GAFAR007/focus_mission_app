@@ -2250,9 +2250,10 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
           if (widget.onReturnToLibrary != null &&
               _reviewTab == 'edit' &&
               isPublished)
-            Text('Unpublish this paper before editing its questions.'),
-          if (widget.onReturnToLibrary == null ||
-              (_reviewTab == 'edit' && !isPublished))
+            Text(
+              'Unpublish this paper before editing its questions. Picture updates are still available.',
+            ),
+          if (widget.onReturnToLibrary == null || _reviewTab == 'edit')
             ..._itemEditors
                 .asMap()
                 .entries
@@ -2266,6 +2267,8 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
                     padding: const EdgeInsets.only(bottom: AppSpacing.item),
                     child: _StandalonePaperItemCard(
                       key: ObjectKey(entry.value),
+                      readOnlyContent:
+                          widget.onReturnToLibrary != null && isPublished,
                       index: entry.key,
                       editor: entry.value,
                       onSavePicture: isPublished && !_isBulkMode
@@ -2282,6 +2285,27 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
                                     );
                                 if (!context.mounted) return;
                                 setState(() {
+                                  // WHY: Saving a published picture updates only
+                                  // its baseline; unrelated unsaved edits still
+                                  // require the leave-review confirmation.
+                                  if (widget.onReturnToLibrary != null &&
+                                      _savedReviewSignature != null) {
+                                    final baseline =
+                                        jsonDecode(_savedReviewSignature!)
+                                            as Map<String, dynamic>;
+                                    final savedItem =
+                                        updatedPaper.items[entry.key];
+                                    final item =
+                                        (baseline['items'] as List)[entry.key]
+                                            as Map<String, dynamic>;
+                                    item['imageDataUrl'] =
+                                        savedItem.imageDataUrl;
+                                    item['imageDescription'] =
+                                        savedItem.imageDescription;
+                                    _savedReviewSignature = jsonEncode(
+                                      baseline,
+                                    );
+                                  }
                                   _papers = _papers
                                       .map(
                                         (paper) => paper.id == updatedPaper.id
@@ -2812,6 +2836,7 @@ class _StandalonePaperItemController {
 class _StandalonePaperItemCard extends StatelessWidget {
   const _StandalonePaperItemCard({
     super.key,
+    this.readOnlyContent = false,
     this.onSavePicture,
     required this.index,
     required this.editor,
@@ -2820,6 +2845,7 @@ class _StandalonePaperItemCard extends StatelessWidget {
   });
 
   final int index;
+  final bool readOnlyContent;
   final Future<void> Function()? onSavePicture;
   final _StandalonePaperItemController editor;
   final VoidCallback onChanged;
@@ -2870,13 +2896,15 @@ class _StandalonePaperItemCard extends StatelessWidget {
                         decoration: const InputDecoration(
                           labelText: 'Item type',
                         ),
-                        onChanged: (value) {
-                          if (value == null) {
-                            return;
-                          }
-                          editor.itemType = value;
-                          onChanged();
-                        },
+                        onChanged: readOnlyContent
+                            ? null
+                            : (value) {
+                                if (value == null) {
+                                  return;
+                                }
+                                editor.itemType = value;
+                                onChanged();
+                              },
                       ),
                     ),
                   ],
@@ -2996,6 +3024,7 @@ class _StandalonePaperItemCard extends StatelessWidget {
             colors: [LearningColors.cream(context)],
             padding: const EdgeInsets.all(14),
             child: TextFormField(
+              readOnly: readOnlyContent,
               controller: editor.learningTextController,
               minLines: 2,
               maxLines: 4,
@@ -3008,6 +3037,7 @@ class _StandalonePaperItemCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           TextFormField(
+            readOnly: readOnlyContent,
             controller: editor.promptController,
             minLines: 2,
             maxLines: 4,
@@ -3024,6 +3054,7 @@ class _StandalonePaperItemCard extends StatelessWidget {
               (entry) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: TextFormField(
+                  readOnly: readOnlyContent,
                   controller: entry.value,
                   decoration: InputDecoration(
                     labelText: 'Option ${String.fromCharCode(65 + entry.key)}',
@@ -3050,13 +3081,16 @@ class _StandalonePaperItemCard extends StatelessWidget {
                 DropdownMenuItem(value: 3, child: Text('Correct answer: D')),
               ],
               decoration: const InputDecoration(labelText: 'Correct answer'),
-              onChanged: (value) {
-                editor.correctIndex = value ?? 0;
-                onChanged();
-              },
+              onChanged: readOnlyContent
+                  ? null
+                  : (value) {
+                      editor.correctIndex = value ?? 0;
+                      onChanged();
+                    },
             ),
             const SizedBox(height: 10),
             TextFormField(
+              readOnly: readOnlyContent,
               controller: editor.explanationController,
               minLines: 2,
               maxLines: 4,
@@ -3066,6 +3100,7 @@ class _StandalonePaperItemCard extends StatelessWidget {
           ] else ...[
             const SizedBox(height: 12),
             TextFormField(
+              readOnly: readOnlyContent,
               controller: editor.expectedAnswerController,
               minLines: 2,
               maxLines: 4,
@@ -3075,6 +3110,7 @@ class _StandalonePaperItemCard extends StatelessWidget {
             if (editor.itemType == 'FILL_GAP') ...[
               const SizedBox(height: 10),
               TextFormField(
+                readOnly: readOnlyContent,
                 controller: editor.acceptedAnswersController,
                 minLines: 1,
                 maxLines: 3,
@@ -3088,6 +3124,7 @@ class _StandalonePaperItemCard extends StatelessWidget {
             if (editor.itemType == 'THEORY') ...[
               const SizedBox(height: 10),
               TextFormField(
+                readOnly: readOnlyContent,
                 controller: editor.minWordCountController,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
@@ -3098,6 +3135,7 @@ class _StandalonePaperItemCard extends StatelessWidget {
             ],
             const SizedBox(height: 10),
             TextFormField(
+              readOnly: readOnlyContent,
               controller: editor.explanationController,
               minLines: 2,
               maxLines: 4,
