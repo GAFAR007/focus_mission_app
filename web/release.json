@@ -1,6 +1,24 @@
 {
-  "version": "2.25.1",
+  "version": "2.25.2",
   "releases": [
+    {
+      "version": "2.25.2",
+      "previousVersion": "2.25.1",
+      "releasedAt": "2026-12-06T08:55:18.785Z",
+      "title": "Assessment links to numbered units",
+      "changes": {
+        "new": [],
+        "improved": [],
+        "fixed": [
+          "Teachers can link and reuse Tests and Exams with saved numbered report units, including Unit 11, without activating curriculum progression.",
+          "Publishing requires successful completion of the full Flutter test suite, including when a test run is interrupted."
+        ]
+      },
+      "source": {
+        "frontend": "4e0891c3ea18753ad87fa402367321f935088ce9",
+        "backend": "5ba1a0a3ae933e8062c329c5831f8e86ebb2fcbc"
+      }
+    },
     {
       "version": "2.25.1",
       "previousVersion": "2.25.0",
