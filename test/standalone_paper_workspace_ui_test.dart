@@ -83,15 +83,15 @@ Map<String, dynamic> _paper(String kind) => {
 };
 
 class _PaperApi extends FocusMissionApi {
-  _PaperApi(this.kind);
+  _PaperApi(this.kind, {Duration? duration = const Duration(minutes: 30)})
+    : endsAt = duration == null
+          ? null
+          : DateTime.now().add(duration).toUtc().toIso8601String();
   final String kind;
   int starts = 0, current = 0;
   final saved = <int, Map<String, dynamic>>{};
   String status = 'active';
-  final endsAt = DateTime.now()
-      .add(const Duration(minutes: 30))
-      .toUtc()
-      .toIso8601String();
+  final String? endsAt;
   StartedStandalonePaperSession state() =>
       StartedStandalonePaperSession.fromJson({
         'paper': _paper(kind),
@@ -216,6 +216,57 @@ Future<void> _capture(WidgetTester tester, String name) async {
 }
 
 void main() {
+  for (final duration in [const Duration(minutes: 90), null]) {
+    testWidgets('digital clock respects server limit $duration', (
+      tester,
+    ) async {
+      final api = _PaperApi('EXAM', duration: duration);
+      await _pump(
+        tester,
+        StandalonePaperPlayScreen(session: _student, paperId: 'EXAM', api: api),
+        const Size(420, 900),
+        Brightness.dark,
+      );
+      final clock = tester.widget<Text>(
+        find.byKey(const ValueKey('paper-digital-timer')),
+      );
+      if (duration == null) {
+        expect(clock.data, 'No time limit');
+      } else {
+        expect(clock.data, matches(RegExp(r'^01:(29|30):[0-5][0-9]$')));
+        expect(
+          clock.style!.fontFeatures,
+          contains(const ui.FontFeature.tabularFigures()),
+        );
+      }
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+  for (final width in [320.0, 1512.0]) {
+    testWidgets('45-question progress fits width $width', (tester) async {
+      await _pump(
+        tester,
+        const LearningWorkspace(
+          child: Scaffold(
+            body: LearningProgressStrip(
+              label: 'Exam',
+              completed: 12,
+              total: 45,
+              current: 19,
+            ),
+          ),
+        ),
+        Size(width, 1400),
+        Brightness.dark,
+      );
+      expect(find.text('27%'), findsOneWidget);
+      expect(find.text('45'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   setUp(() => WidgetController.hitTestWarningShouldBeFatal = true);
   setUpAll(() async {
     final font = FontLoader('Inter');
@@ -300,18 +351,27 @@ void main() {
           await _capture(tester, '$name-objective');
           await _tap(tester, 'Flag question');
           expect(api.saved[0]!['flagged'], true);
-          await _tap(tester, 'Next question');
+          await _tap(tester, 'Fill the gap');
           await tester.ensureVisible(find.byType(TextFormField));
           await tester.enterText(find.byType(TextFormField), 'order');
           await tester.pump(const Duration(milliseconds: 800));
           await tester.pumpAndSettle();
           expect(api.saved[1]!['textAnswer'], 'order');
           await _capture(tester, '$name-fill-gap');
-          await _tap(tester, 'Next question');
+          await _tap(tester, 'Theory & essay');
           await tester.ensureVisible(find.byType(TextFormField));
           const writing =
               'Clear information helps customers compare the products before placing an order.';
           await tester.enterText(find.byType(TextFormField), writing);
+          await _tap(tester, 'Multiple choice');
+          await _tap(tester, 'Theory & essay');
+          expect(
+            tester
+                .widget<TextFormField>(find.byType(TextFormField))
+                .controller!
+                .text,
+            writing,
+          );
           await tester.pump(const Duration(milliseconds: 800));
           await tester.pumpAndSettle();
           expect(api.saved[2]!['textAnswer'], writing);

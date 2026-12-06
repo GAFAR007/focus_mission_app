@@ -445,7 +445,7 @@ class LearningProgressStrip extends StatelessWidget {
         ),
       ],
     );
-    final numbers = Wrap(
+    final numberButtons = Wrap(
       spacing: 6,
       runSpacing: 6,
       children: List.generate(
@@ -474,6 +474,14 @@ class LearningProgressStrip extends StatelessWidget {
         ),
       ),
     );
+    // WHY: Long papers keep a single calm number strip instead of a wall of
+    // numbers; the full question navigator remains available on their screen.
+    final numbers = total > 8
+        ? SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: numberButtons,
+          )
+        : numberButtons;
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(20),
@@ -508,7 +516,9 @@ class LearningProgressStrip extends StatelessWidget {
                   summary,
                   Expanded(child: meter),
                   const SizedBox(width: 18),
-                  numbers,
+                  // WHY: Mixed Test/Exam papers can contain dozens of items;
+                  // constrain the wrap so their progress strip cannot overflow.
+                  Flexible(child: numbers),
                 ],
               ),
       ),

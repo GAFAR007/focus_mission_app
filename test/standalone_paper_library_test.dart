@@ -205,6 +205,9 @@ Future<void> _pump(
 
 Future<void> _tapText(WidgetTester tester, String label) async {
   FocusManager.instance.primaryFocus?.unfocus();
+  tester.testTextInput.hide();
+  // WHY: Settle keyboard and focus scrolling before measuring the target.
+  await tester.pumpAndSettle();
   final target = find.text(label).first;
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();
@@ -297,9 +300,9 @@ void main() {
           'My revised question?',
         );
         await tester.ensureVisible(
-          find.byKey(const ValueKey('review-question-1')),
+          find.byKey(const ValueKey('review-type-FILL_GAP')),
         );
-        await tester.tap(find.byKey(const ValueKey('review-question-1')));
+        await tester.tap(find.byKey(const ValueKey('review-type-FILL_GAP')));
         await tester.pumpAndSettle();
         final gapPrompt = find.widgetWithText(
           TextFormField,
@@ -311,9 +314,9 @@ void main() {
         expect(_previewText('Our file is _____.'), findsOneWidget);
         expect(_previewText('Expected answer: index.html'), findsNothing);
         await tester.ensureVisible(
-          find.byKey(const ValueKey('review-question-2')),
+          find.byKey(const ValueKey('review-type-THEORY')),
         );
-        await tester.tap(find.byKey(const ValueKey('review-question-2')));
+        await tester.tap(find.byKey(const ValueKey('review-type-THEORY')));
         await tester.pumpAndSettle();
         await _tapText(tester, 'Edit draft');
         await tester.ensureVisible(prompt);

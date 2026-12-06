@@ -2028,6 +2028,33 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Text('Question types', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final entry in const {
+              'OBJECTIVE': 'Multiple choice',
+              'THEORY': 'Theory & essay',
+              'FILL_GAP': 'Fill the gap',
+            }.entries)
+              if (_itemEditors.any((editor) => editor.itemType == entry.key))
+                ChoiceChip(
+                  key: ValueKey('review-type-${entry.key}'),
+                  label: Text(entry.value),
+                  selected: _itemEditors[_reviewIndex].itemType == entry.key,
+                  // WHY: Navigate existing controllers without converting the
+                  // paper's questions or discarding unsaved teacher edits.
+                  onSelected: (_) => setState(
+                    () => _reviewIndex = _itemEditors.indexWhere(
+                      (editor) => editor.itemType == entry.key,
+                    ),
+                  ),
+                ),
+          ],
+        ),
+        const SizedBox(height: 16),
         Text(
           'Question ${_reviewIndex + 1} of ${_itemEditors.length}',
           style: Theme.of(context).textTheme.titleMedium,
@@ -2189,8 +2216,12 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
     );
   }
 
-  Widget _buildPaperItems(BuildContext context, {required bool isPublished}) {
-    return SoftPanel(
+  Widget _buildPaperItems(
+    BuildContext context, {
+    required bool isPublished,
+    Widget? paperSetup,
+  }) {
+    final questions = SoftPanel(
       colors: const [Color(0xFFF7FBFF), Color(0xFFE7F2FF)],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2238,10 +2269,6 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
             ),
           ),
           const SizedBox(height: AppSpacing.item),
-          if (widget.onReturnToLibrary != null) ...[
-            _buildReviewNavigation(context, isPublished: isPublished),
-            const SizedBox(height: 16),
-          ],
           if (widget.onReturnToLibrary != null && _reviewTab != 'edit')
             _buildLiveQuestionPreview(
               context,
@@ -2339,6 +2366,57 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
         ],
       ),
     );
+    if (widget.onReturnToLibrary == null) return questions;
+    final navigation = SoftPanel(
+      child: _buildReviewNavigation(context, isPublished: isPublished),
+    );
+    final setup = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        navigation,
+        if (paperSetup != null) ...[const SizedBox(height: 16), paperSetup],
+      ],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SoftPanel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isPublished ? 'Review paper' : 'Review Draft',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                isPublished
+                    ? 'Review the published questions. Unpublish before changing question content.'
+                    : 'Review the draft, tune the questions, then save and publish when it is ready.',
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        LayoutBuilder(
+          builder: (context, constraints) => constraints.maxWidth < 1000
+              // WHY: Keep the type and preview controls before the long editor on phones.
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    navigation,
+                    const SizedBox(height: 16),
+                    questions,
+                    if (paperSetup != null) ...[
+                      const SizedBox(height: 16),
+                      paperSetup,
+                    ],
+                  ],
+                )
+              : LearningSplitView(main: questions, aside: setup),
+        ),
+      ],
+    );
   }
 
   @override
@@ -2404,6 +2482,126 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
         ? _bulkPublished
         : activePaper?.status.trim().toLowerCase() == 'published';
     final latestSession = _latestSession;
+    final paperSetup = SoftPanel(
+      colors: const [Color(0xFFFFFCF7), Color(0xFFFFF4E4)],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '$_paperLabel setup',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _titleController,
+            decoration: InputDecoration(labelText: '$_paperLabel title'),
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _teacherNoteController,
+            minLines: 2,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              labelText: 'Teacher note',
+              hintText: 'Any invigilation or marking notes...',
+            ),
+          ),
+          const SizedBox(height: 12),
+          // WHY: Paper settings stack on phones and with large text;
+          // every existing control keeps its controller and callback.
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth < 650
+                  ? constraints.maxWidth
+                  : (constraints.maxWidth - 24) / 3;
+              return Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  SizedBox(
+                    width: width,
+                    child: _MetaActionCard(
+                      label: 'Target date',
+                      value: _targetDateKey,
+                      onTap: _pickTargetDate,
+                    ),
+                  ),
+                  SizedBox(
+                    width: width,
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _sessionType,
+                      decoration: const InputDecoration(
+                        labelText: 'Lesson slot',
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'morning',
+                          child: Text('Morning'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'afternoon',
+                          child: Text('Afternoon'),
+                        ),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) {
+                          return;
+                        }
+                        setState(
+                          () => _sessionType = _normalizeStandaloneSessionType(
+                            value,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  SizedBox(
+                    width: width,
+                    child: TextFormField(
+                      controller: _durationController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Duration (minutes)',
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _selectedSourceFileName.trim().isEmpty
+                ? 'Populate draft reads the uploaded file directly. Unit text stays teacher-reviewed here, and this paper will open in the ${_sessionTypeLabel(_sessionType).toLowerCase()} slot.'
+                : 'Imported from $_selectedSourceFileName${_selectedSourceFileType.trim().isEmpty ? '' : ' · $_selectedSourceFileType'} for the ${_sessionTypeLabel(_sessionType).toLowerCase()} slot.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: LearningColors.muted(context),
+            ),
+          ),
+          if (isPublished) ...[
+            const SizedBox(height: 8),
+            Text(
+              'This $_paperLabel is published. Unpublish it before changing the saved content.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: const Color(0xFF9A5C00),
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: _unitTextController,
+            minLines: 8,
+            maxLines: 12,
+            decoration: const InputDecoration(
+              labelText: 'Unit text',
+              hintText:
+                  'Paste the reading passage or teaching text for this standalone paper...',
+            ),
+          ),
+        ],
+      ),
+    );
 
     return FocusScaffold(
       onBack: widget.onReturnToLibrary == null
@@ -2443,7 +2641,11 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
                   ),
                 ),
               if (widget.onReturnToLibrary != null && !_isLoading) ...[
-                _buildPaperItems(context, isPublished: isPublished),
+                _buildPaperItems(
+                  context,
+                  isPublished: isPublished,
+                  paperSetup: paperSetup,
+                ),
                 const SizedBox(height: AppSpacing.section),
               ],
               if (_isBulkMode) ...[
@@ -2521,127 +2723,7 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
                     hasPrefilledPaper: _uploadedDraft?.prefilledPaper != null,
                   ),
                 ),
-              SoftPanel(
-                colors: const [Color(0xFFFFFCF7), Color(0xFFFFF4E4)],
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '$_paperLabel setup',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _titleController,
-                      decoration: InputDecoration(
-                        labelText: '$_paperLabel title',
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _teacherNoteController,
-                      minLines: 2,
-                      maxLines: 4,
-                      decoration: const InputDecoration(
-                        labelText: 'Teacher note',
-                        hintText: 'Any invigilation or marking notes...',
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    // WHY: Paper settings stack on phones and with large text;
-                    // every existing control keeps its controller and callback.
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final width = constraints.maxWidth < 650
-                            ? constraints.maxWidth
-                            : (constraints.maxWidth - 24) / 3;
-                        return Wrap(
-                          spacing: 12,
-                          runSpacing: 12,
-                          children: [
-                            SizedBox(
-                              width: width,
-                              child: _MetaActionCard(
-                                label: 'Target date',
-                                value: _targetDateKey,
-                                onTap: _pickTargetDate,
-                              ),
-                            ),
-                            SizedBox(
-                              width: width,
-                              child: DropdownButtonFormField<String>(
-                                initialValue: _sessionType,
-                                decoration: const InputDecoration(
-                                  labelText: 'Lesson slot',
-                                ),
-                                items: const [
-                                  DropdownMenuItem(
-                                    value: 'morning',
-                                    child: Text('Morning'),
-                                  ),
-                                  DropdownMenuItem(
-                                    value: 'afternoon',
-                                    child: Text('Afternoon'),
-                                  ),
-                                ],
-                                onChanged: (value) {
-                                  if (value == null) {
-                                    return;
-                                  }
-                                  setState(
-                                    () => _sessionType =
-                                        _normalizeStandaloneSessionType(value),
-                                  );
-                                },
-                              ),
-                            ),
-                            SizedBox(
-                              width: width,
-                              child: TextFormField(
-                                controller: _durationController,
-                                keyboardType: TextInputType.number,
-                                decoration: const InputDecoration(
-                                  labelText: 'Duration (minutes)',
-                                ),
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      _selectedSourceFileName.trim().isEmpty
-                          ? 'Populate draft reads the uploaded file directly. Unit text stays teacher-reviewed here, and this paper will open in the ${_sessionTypeLabel(_sessionType).toLowerCase()} slot.'
-                          : 'Imported from $_selectedSourceFileName${_selectedSourceFileType.trim().isEmpty ? '' : ' · $_selectedSourceFileType'} for the ${_sessionTypeLabel(_sessionType).toLowerCase()} slot.',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: LearningColors.muted(context),
-                      ),
-                    ),
-                    if (isPublished) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        'This $_paperLabel is published. Unpublish it before changing the saved content.',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: const Color(0xFF9A5C00),
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 8),
-                    TextFormField(
-                      controller: _unitTextController,
-                      minLines: 8,
-                      maxLines: 12,
-                      decoration: const InputDecoration(
-                        labelText: 'Unit text',
-                        hintText:
-                            'Paste the reading passage or teaching text for this standalone paper...',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              if (widget.onReturnToLibrary == null) paperSetup,
               const SizedBox(height: AppSpacing.section),
               if (widget.onReturnToLibrary == null)
                 _buildPaperItems(context, isPublished: isPublished),
