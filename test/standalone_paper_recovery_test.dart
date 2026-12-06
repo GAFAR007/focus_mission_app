@@ -122,6 +122,12 @@ class _PaperApi extends FocusMissionApi {
   bool rejectPublish = false;
 
   @override
+  Future<List<StandalonePaperDraft>> fetchReusableStandalonePapers({
+    required String token,
+    required String studentId,
+  }) async => [];
+
+  @override
   Future<List<StandalonePaperDraft>> fetchStandalonePapers({
     required String token,
     required String studentId,

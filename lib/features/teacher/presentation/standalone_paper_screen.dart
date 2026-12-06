@@ -54,6 +54,9 @@ class _StandalonePaperLibraryScreenState
   late final FocusMissionApi _api;
   late StudentSummary _student;
   List<StandalonePaperDraft> _papers = const [];
+  List<StandalonePaperDraft> _availablePapers = const [];
+  String _sourcePaperId = '';
+  String? _catalogError;
   Map<String, List<ReportUnitOption>> _unitsBySubject = {};
   String _kind = '';
   String _status = '';
@@ -72,18 +75,26 @@ class _StandalonePaperLibraryScreenState
   String get _preferenceKey =>
       'paper-library:${widget.session.user.id}:${_student.id}';
 
-  List<StandalonePaperDraft> get _filtered => _papers
-      .where(
-        (paper) =>
-            (_kind.isEmpty || paper.paperKind == _kind) &&
-            (_status.isEmpty || paper.status == _status) &&
-            (_subjectId.isEmpty || paper.subject?.id == _subjectId) &&
-            (_unitId.isEmpty ||
-                (_unitId == 'unassigned'
-                    ? paper.unitId.isEmpty
-                    : paper.unitId == _unitId)),
-      )
-      .toList();
+  int _compareUnits(StandalonePaperDraft a, StandalonePaperDraft b) =>
+      (a.unitNumber ?? 2147483647).compareTo(b.unitNumber ?? 2147483647);
+
+  List<StandalonePaperDraft> _matching(List<StandalonePaperDraft> papers) =>
+      papers
+          .where(
+            (paper) =>
+                (_kind.isEmpty || paper.paperKind == _kind) &&
+                (_status.isEmpty || paper.status == _status) &&
+                (_subjectId.isEmpty || paper.subject?.id == _subjectId) &&
+                (_unitId.isEmpty ||
+                    (_unitId == 'unassigned'
+                        ? paper.unitId.isEmpty
+                        : paper.unitId == _unitId)),
+          )
+          .toList()
+        ..sort(_compareUnits);
+
+  List<StandalonePaperDraft> get _filtered => _matching(_papers);
+  List<StandalonePaperDraft> get _available => _matching(_availablePapers);
 
   StandalonePaperDraft? get _selectedPaper {
     for (final paper in _filtered) {
@@ -139,6 +150,7 @@ class _StandalonePaperLibraryScreenState
       _isLoading = true;
       _error = null;
       _unitError = null;
+      _catalogError = null;
     });
     try {
       Map<String, dynamic>? remembered;
@@ -173,10 +185,23 @@ class _StandalonePaperLibraryScreenState
                         DateTime(1970),
                   ),
         );
+      List<StandalonePaperDraft> available = const [];
+      String? catalogError;
+      try {
+        available = await _api.fetchReusableStandalonePapers(
+          token: widget.session.token,
+          studentId: studentId,
+        );
+      } catch (error) {
+        // WHY: A catalog error must not hide this learner's existing papers.
+        catalogError = 'Available subject papers could not be loaded: $error';
+      }
       final units = <String, List<ReportUnitOption>>{};
       String? unitError;
-      for (final subjectId
-          in papers.map((p) => p.subject?.id).whereType<String>().toSet()) {
+      for (final subjectId in [
+        ...papers,
+        ...available,
+      ].map((p) => p.subject?.id).whereType<String>().toSet()) {
         try {
           units[subjectId] = await _api.fetchStandalonePaperUnits(
             token: widget.session.token,
@@ -191,6 +216,9 @@ class _StandalonePaperLibraryScreenState
       if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _papers = papers;
+        _availablePapers = available;
+        _sourcePaperId = '';
+        _catalogError = catalogError;
         _unitsBySubject = units;
         _unitError = unitError;
         if (remembered != null) {
@@ -201,7 +229,10 @@ class _StandalonePaperLibraryScreenState
               ? remembered['status'] as String
               : '';
           _subjectId =
-              papers.any((p) => p.subject?.id == remembered!['subject'])
+              [
+                ...papers,
+                ...available,
+              ].any((p) => p.subject?.id == remembered!['subject'])
               ? remembered['subject'] as String
               : '';
           _unitId = remembered['unit']?.toString() ?? '';
@@ -241,6 +272,9 @@ class _StandalonePaperLibraryScreenState
     setState(() {
       _student = student;
       _papers = const [];
+      _availablePapers = const [];
+      _sourcePaperId = '';
+      _catalogError = null;
       _unitsBySubject = {};
       _subjectId = '';
       _unitId = '';
@@ -255,6 +289,124 @@ class _StandalonePaperLibraryScreenState
     if (!await _allowChange() || !mounted) return;
     setState(() => _editorKey = GlobalKey());
     await _loadPapers();
+  }
+
+  Future<void> _reusePaper(StandalonePaperDraft source) async {
+    if (source.updatedAt == null || !await _allowChange() || !mounted) return;
+    setState(() => _isAssigning = true);
+    try {
+      final paper = await _api.reuseStandalonePaper(
+        token: widget.session.token,
+        paperId: source.id,
+        studentId: _student.id,
+        expectedUpdatedAt: source.updatedAt!,
+      );
+      if (!mounted) return;
+      // WHY: Only a confirmed saved draft is selected. Never relabel the source
+      // as this learner's paper or copy sitting/results into the editor.
+      setState(() {
+        _papers = [paper, ..._papers.where((p) => p.id != paper.id)];
+        _kind = paper.paperKind;
+        _status = 'draft';
+        _subjectId = paper.subject?.id ?? '';
+        _unitId = paper.unitId;
+        _paperId = paper.id;
+        _sourcePaperId = '';
+        _editorKey = GlobalKey();
+      });
+      _remember();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Draft added. Set its lesson date, review and publish when ready.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _isAssigning = false);
+    }
+  }
+
+  Widget _buildAvailablePapers() {
+    final available = _available;
+    final selected = available.where((p) => p.id == _sourcePaperId).firstOrNull;
+    return SoftPanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Available subject papers',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Choose a subject paper to reuse for this learner. Sorted by unit number.',
+          ),
+          const SizedBox(height: 12),
+          if (_catalogError != null) ...[
+            Text(_catalogError!),
+            TextButton(
+              onPressed: _isLoading || _isAssigning ? null : _refresh,
+              child: const Text('Retry available papers'),
+            ),
+          ] else if (available.isEmpty)
+            const Text(
+              'No available variations match these filters. Papers become available when this learner has the subject in their timetable or active qualification plan.',
+            )
+          else ...[
+            DropdownButtonFormField<String>(
+              key: ValueKey('paper-source-${selected?.id ?? ''}'),
+              initialValue: selected?.id,
+              isExpanded: true,
+              itemHeight: null,
+              decoration: InputDecoration(
+                labelText: 'Choose variation (${available.length})',
+              ),
+              hint: const Text('Choose a Test or Exam to reuse'),
+              items: [
+                for (final source in available)
+                  DropdownMenuItem(
+                    value: source.id,
+                    child: Text(
+                      '${source.subject?.name ?? ''} · ${source.unitLabel} · ${source.title} · ${source.paperKind == 'EXAM' ? 'Exam' : 'Test'} · ${source.isDraft ? 'Draft' : 'Published'} · Variation ${_availablePapers.indexOf(source) + 1}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: _isLoading || _isAssigning
+                  ? null
+                  : (value) => setState(() => _sourcePaperId = value ?? ''),
+            ),
+            const SizedBox(height: 12),
+            if (selected != null)
+              Text(
+                '${selected.itemCount} questions · ${selected.unitLabel}. A separate draft will be added for ${_student.name}.',
+              ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.icon(
+                key: const ValueKey('reuse-paper'),
+                onPressed: selected == null || _isAssigning || _isLoading
+                    ? null
+                    : () => _reusePaper(selected),
+                icon: const Icon(Icons.add_rounded),
+                label: Text(
+                  _isAssigning ? 'Adding draft…' : 'Add draft for this learner',
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   void _paperRemoved(String id) {
@@ -433,7 +585,7 @@ class _StandalonePaperLibraryScreenState
 
   Widget _buildWorkspace(BuildContext context) {
     final subjects = <String, String>{
-      for (final p in _papers)
+      for (final p in [..._papers, ..._availablePapers])
         if (p.subject != null) p.subject!.id: p.subject!.name,
     };
     final units = <String, ReportUnitOption>{
@@ -470,7 +622,7 @@ class _StandalonePaperLibraryScreenState
                 details: ['${_papers.length} saved papers'],
                 trailing: IconButton(
                   tooltip: 'Refresh papers',
-                  onPressed: _isLoading ? null : _refresh,
+                  onPressed: _isLoading || _isAssigning ? null : _refresh,
                   icon: const Icon(Icons.refresh_rounded),
                 ),
               ),
@@ -572,7 +724,12 @@ class _StandalonePaperLibraryScreenState
                           value: 'unassigned',
                           child: Text('Unit not assigned'),
                         ),
-                        for (final unit in units.values)
+                        for (final unit
+                            in (units.values.toList()..sort(
+                              (a, b) => (a.unitNumber ?? 2147483647).compareTo(
+                                b.unitNumber ?? 2147483647,
+                              ),
+                            )))
                           DropdownMenuItem(
                             value: unit.id,
                             child: Text(_unitLabel(unit)),
@@ -615,6 +772,10 @@ class _StandalonePaperLibraryScreenState
                 ),
               ),
               const SizedBox(height: AppSpacing.item),
+              if (!_isLoading && _error == null) ...[
+                _buildAvailablePapers(),
+                const SizedBox(height: AppSpacing.item),
+              ],
               if (_isLoading)
                 const Center(child: CircularProgressIndicator())
               else if (_error != null)

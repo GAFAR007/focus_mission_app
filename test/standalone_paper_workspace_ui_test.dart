@@ -167,6 +167,25 @@ class _PaperApi extends FocusMissionApi {
     required String sessionId,
   }) async => state();
   @override
+  Future<List<StandalonePaperDraft>> fetchReusableStandalonePapers({
+    required String token,
+    required String studentId,
+  }) async => [
+    for (final kind in ['TEST', 'EXAM'])
+      StandalonePaperDraft.fromJson({
+        ..._paper(kind),
+        'id': 'variation-$kind',
+        'unitId': 'business-2',
+        'unit': {
+          'id': 'business-2',
+          'unitNumber': 2,
+          'title': 'Business introduction',
+        },
+        'updatedAt': '2026-12-01T00:00:00.000Z',
+      }),
+  ];
+
+  @override
   Future<List<StandalonePaperDraft>> fetchStandalonePapers({
     required String token,
     required String studentId,
@@ -536,6 +555,23 @@ void main() {
           tester,
           'library-${size.width.toInt()}-${brightness.name}',
         );
+        await tester.ensureVisible(find.text('Available subject papers'));
+        await tester.pumpAndSettle();
+        await _capture(
+          tester,
+          'available-${size.width.toInt()}-${brightness.name}',
+        );
+        final source = find.byWidgetPredicate(
+          (w) =>
+              w is DropdownButtonFormField<String> &&
+              w.key.toString().contains('paper-source-'),
+        );
+        await tester.ensureVisible(source);
+        await tester.tap(source);
+        await tester.pumpAndSettle();
+        await tester.tap(find.textContaining('Variation 1').last);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
         if (_captureDir.isNotEmpty) {
           await tester.ensureVisible(find.text('Link to subject unit'));
           await tester.pumpAndSettle();

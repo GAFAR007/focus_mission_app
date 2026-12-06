@@ -2052,6 +2052,46 @@ class FocusMissionApi {
         .toList(growable: false);
   }
 
+  Future<List<StandalonePaperDraft>> fetchReusableStandalonePapers({
+    required String token,
+    required String studentId,
+  }) async {
+    final json = await _requestJson(
+      'GET',
+      '/teacher/standalone-papers/$studentId/available',
+      token: token,
+    );
+    // WHY: The catalog contains summaries only; the server copies the selected
+    // source revision after validating both teacher access and enrolment.
+    return (json['papers'] as List<dynamic>? ?? const [])
+        .map(
+          (item) => StandalonePaperDraft.fromJson(
+            (item as Map<dynamic, dynamic>).cast<String, dynamic>(),
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  Future<StandalonePaperDraft> reuseStandalonePaper({
+    required String token,
+    required String paperId,
+    required String studentId,
+    required DateTime expectedUpdatedAt,
+  }) async {
+    final json = await _requestJson(
+      'POST',
+      '/teacher/standalone-papers/$paperId/reuse',
+      token: token,
+      body: {
+        'studentId': studentId,
+        'expectedUpdatedAt': expectedUpdatedAt.toUtc().toIso8601String(),
+      },
+    );
+    return StandalonePaperDraft.fromJson(
+      (json['paper'] as Map<dynamic, dynamic>).cast<String, dynamic>(),
+    );
+  }
+
   Future<StandalonePaperDraft> assignStandalonePaperUnit({
     required String token,
     required String paperId,

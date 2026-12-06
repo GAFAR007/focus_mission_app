@@ -93,6 +93,36 @@ class _PaperApi extends FocusMissionApi {
   final unpublishedIds = <String>[];
   final savedPictures = <String>[];
 
+  List<StandalonePaperDraft> available = [];
+  final reusedIds = <String>[];
+  bool rejectReuse = false;
+
+  @override
+  Future<List<StandalonePaperDraft>> fetchReusableStandalonePapers({
+    required String token,
+    required String studentId,
+  }) async => available;
+
+  @override
+  Future<StandalonePaperDraft> reuseStandalonePaper({
+    required String token,
+    required String paperId,
+    required String studentId,
+    required DateTime expectedUpdatedAt,
+  }) async {
+    if (rejectReuse) throw Exception('Source changed. Refresh papers.');
+    reusedIds.add(paperId);
+    final source = available.firstWhere((p) => p.id == paperId);
+    final copied = source.copyWith(
+      id: 'copy-${reusedIds.length}',
+      studentId: studentId,
+      status: 'draft',
+      targetDate: '',
+    );
+    papers = [...papers, copied];
+    return copied;
+  }
+
   @override
   Future<List<ReportUnitOption>> fetchStandalonePaperUnits({
     required String token,
@@ -301,6 +331,102 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     WidgetController.hitTestWarningShouldBeFatal = true;
   });
+
+  testWidgets(
+    'empty learner can browse unit-sorted subject variations and add an independent draft',
+    (tester) async {
+      final api = _PaperApi()..papers = [];
+      api.available = [
+        _paper('source-eleven', 'Business eleven', 'TEST', 'draft').copyWith(
+          studentId: 'source-learner',
+          unitId: 'business-11',
+          unitNumber: 11,
+          unitTitle: 'business online',
+          updatedAt: DateTime.utc(2026, 12, 1),
+        ),
+        _paper('source-two', 'Business two', 'EXAM', 'published').copyWith(
+          studentId: 'source-learner',
+          unitId: 'business-2',
+          unitNumber: 2,
+          unitTitle: 'Business introduction',
+          updatedAt: DateTime.utc(2026, 12, 1),
+        ),
+      ];
+      await _pump(tester, api);
+      expect(find.text('Available subject papers'), findsOneWidget);
+      expect(find.textContaining('No Tests or Exams match'), findsOneWidget);
+      final pickerField = find.byWidgetPredicate(
+        (w) =>
+            w is DropdownButtonFormField<String> &&
+            w.key.toString().contains('paper-source-'),
+      );
+      final picker = tester.widget<DropdownButton<String>>(
+        find.descendant(
+          of: pickerField,
+          matching: find.byType(DropdownButton<String>),
+        ),
+      );
+      expect(picker.items!.map((i) => i.value), [
+        'source-two',
+        'source-eleven',
+      ]);
+      await _pick(tester, 'paper-source-', 'Business two');
+      expect(
+        api.reusedIds,
+        isEmpty,
+        reason: 'Choosing a variation must not create a draft',
+      );
+      await _tapText(tester, 'Add draft for this learner');
+      expect(api.reusedIds, ['source-two']);
+      final copy = api.papers.single;
+      expect(copy.studentId, 'learner');
+      expect(copy.paperKind, 'EXAM');
+      expect(copy.status, 'draft');
+      expect(copy.unitNumber, 2);
+      expect(
+        copy.items.map((i) => i.prompt),
+        api.available.last.items.map((i) => i.prompt),
+      );
+      expect(api.available.last.studentId, 'source-learner');
+      expect(api.available.last.status, 'published');
+      expect(api.publishedIds, isEmpty);
+      expect(find.byKey(const ValueKey('manage-paper-copy-1')), findsOneWidget);
+      await _tapText(tester, 'Student copy');
+      expect(_previewText('Expected answer: index.html'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'reuse honours dirty draft guard and rejects stale sources without inventing papers',
+    (tester) async {
+      final api = _PaperApi();
+      api.available = [
+        _paper(
+          'source',
+          'Reusable Business',
+          'TEST',
+          'draft',
+        ).copyWith(updatedAt: DateTime.utc(2026, 12, 1)),
+      ];
+      await _pump(tester, api);
+      final prompt = find.widgetWithText(TextFormField, 'Prompt');
+      await tester.ensureVisible(prompt);
+      await tester.enterText(prompt, 'Keep my unsaved question');
+      await _pick(tester, 'paper-source-', 'Reusable Business');
+      await _tapText(tester, 'Add draft for this learner');
+      await _tapText(tester, 'Keep editing');
+      expect(api.reusedIds, isEmpty);
+      expect(find.text('Keep my unsaved question'), findsOneWidget);
+      api.rejectReuse = true;
+      await _tapText(tester, 'Add draft for this learner');
+      await _tapText(tester, 'Discard changes');
+      expect(api.reusedIds, isEmpty);
+      expect(api.papers.length, 4);
+      expect(find.textContaining('Source changed'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'selected draft opens immediately and copies retain unsaved controllers',
