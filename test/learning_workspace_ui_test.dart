@@ -343,6 +343,75 @@ void main() {
       await icons.load();
     }
   });
+  for (final brightness in Brightness.values) {
+    for (final size in [const Size(1512, 982), const Size(420, 900)]) {
+      testWidgets(
+        'essay switches preserve writing and saved choices ${brightness.name} ${size.width}',
+        (tester) async {
+          await _setup(tester, size, brightness);
+          final fixture = _ApiFixture()..finalDraft = true;
+          await _open(tester, 'essay', fixture);
+          final editor = find.byType(TextField).last;
+          const writing =
+              'My own final essay is still here after reviewing the multiple choice.';
+          await tester.ensureVisible(editor);
+          await tester.enterText(editor, writing);
+          await _tap(tester, 'Multiple choice');
+          expect(find.text('Your final essay'), findsNothing);
+          expect(find.text('Review saved choices'), findsOneWidget);
+          expect(find.text('Continue to final essay'), findsOneWidget);
+          await _capture(
+            tester,
+            'essay-switch-${size.width.toInt()}-${brightness.name}',
+          );
+          await _tap(tester, 'Review saved choices');
+          await _tap(tester, 'hide products.');
+          // WHY: Viewing completed choices cannot invalidate guided evidence.
+          expect(
+            find.text('1 of 1 guided sentences completed'),
+            findsOneWidget,
+          );
+          await _tap(tester, 'Final essay');
+          expect(find.text(writing), findsOneWidget);
+          expect(find.text('Review & Write Your Final Essay'), findsOneWidget);
+          await _tap(tester, 'Multiple choice');
+          await _tap(tester, 'Continue to final essay');
+          expect(find.text(writing), findsOneWidget);
+          expect(fixture.completed, isEmpty);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+        },
+      );
+    }
+    testWidgets(
+      'final essay stays gated until guided completion ${brightness.name}',
+      (tester) async {
+        await _setup(tester, const Size(420, 900), brightness);
+        final fixture = _ApiFixture();
+        await _open(tester, 'essay', fixture);
+        final tab = tester.widget<ChoiceChip>(
+          find.byKey(const Key('essay_final_tab')),
+        );
+        expect(tab.onSelected, isNull);
+        expect(find.text('Your final essay'), findsNothing);
+        await _tap(tester, 'order from home.');
+        expect(find.text('Your final essay'), findsOneWidget);
+        expect(
+          tester
+              .widget<ChoiceChip>(find.byKey(const Key('essay_final_tab')))
+              .onSelected,
+          isNotNull,
+        );
+        await _tap(tester, 'Multiple choice');
+        expect(find.text('Review saved choices'), findsOneWidget);
+        expect(fixture.completed, isEmpty);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+  }
   for (final count in [5, 8]) {
     testWidgets('Q$count wrong late answer records attempt then restarts Q1', (
       tester,
@@ -479,7 +548,9 @@ void main() {
               find.byWidgetPredicate(
                 (widget) =>
                     widget is RichText &&
-                    widget.text.toPlainText().startsWith('An online shop helps'),
+                    widget.text.toPlainText().startsWith(
+                      'An online shop helps',
+                    ),
               ),
             );
             expect(sentencePreviews, isNotEmpty);

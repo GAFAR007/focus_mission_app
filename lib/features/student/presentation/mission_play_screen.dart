@@ -79,6 +79,7 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
   final List<String> _essaySentences = <String>[];
   bool _showQuestionStage = true;
   bool _showTheorySource = false;
+  bool _showEssayBuilderReview = false;
   bool _isSubmitting = false;
   bool _isRecordingRetry = false;
   bool _retryRecorded = false;
@@ -1534,6 +1535,7 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
     final isComplete =
         completedSentences >= totalSentences && totalSentences > 0;
     final isSubmissionFormUnlocked = isComplete && allRequiredBlanksComplete;
+    final showFinalEssay = isSubmissionFormUnlocked && !_showEssayBuilderReview;
     final submissionWordCount = _essaySubmissionWordCount;
     final hasSubmissionEssayMinimum = submissionWordCount >= _essayMinimumWords;
     final exceedsSubmissionEssayMaximum =
@@ -1569,25 +1571,62 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               LearningPageHeading(
-                title: isSubmissionFormUnlocked
+                title: showFinalEssay
                     ? 'Review & Write Your Final Essay'
                     : 'Essay Builder',
-                subtitle: isSubmissionFormUnlocked
+                subtitle: showFinalEssay
                     ? 'Write your own final essay, check the word minimum, and review before submitting.'
+                    : isComplete
+                    ? 'Review your saved choices, then return to your final essay.'
                     : 'Build sentences and see your guided essay update as you learn.',
                 objective: _referenceObjective,
               ),
+              SoftPanel(
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
+                    ChoiceChip(
+                      key: const Key('essay_multiple_choice_tab'),
+                      label: const Text('Multiple choice'),
+                      selected: !showFinalEssay,
+                      materialTapTargetSize: MaterialTapTargetSize.padded,
+                      onSelected: _isSubmitting
+                          ? null
+                          : (_) {
+                              // WHY: Switching views keeps both drafts intact;
+                              // completed choices stay available for review.
+                              setState(() => _showEssayBuilderReview = true);
+                            },
+                    ),
+                    ChoiceChip(
+                      key: const Key('essay_final_tab'),
+                      label: Text(
+                        isSubmissionFormUnlocked
+                            ? 'Final essay'
+                            : 'Final essay · locked',
+                      ),
+                      selected: showFinalEssay,
+                      materialTapTargetSize: MaterialTapTargetSize.padded,
+                      // WHY: Navigation must never bypass guided completion.
+                      onSelected: isSubmissionFormUnlocked && !_isSubmitting
+                          ? (_) =>
+                                setState(() => _showEssayBuilderReview = false)
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
               LearningActivityStrip(
-                label: isSubmissionFormUnlocked
-                    ? 'Final Essay'
-                    : 'Essay Builder',
+                label: showFinalEssay ? 'Final Essay' : 'Essay Builder',
                 details: [
                   _mission.subject?.name ?? '',
                   _mission.taskCodes.join(' · '),
                   '$currentWordCount guided words',
                 ],
               ),
-              if (!isSubmissionFormUnlocked)
+              if (!showFinalEssay)
                 LearningProgressStrip(
                   label: 'Essay Builder',
                   completed: completedSentences,
@@ -1599,7 +1638,7 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
                 main: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (!isSubmissionFormUnlocked) ...[
+                    if (!showFinalEssay) ...[
                       EssayQuestionPanel(
                         api: _api,
                         token: widget.session.token,
@@ -1608,7 +1647,9 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
                       ),
                       const SizedBox(height: 16),
                       Text(
-                        'Build your essay',
+                        isComplete
+                            ? 'Your saved multiple choice'
+                            : 'Build your essay',
                         style: Theme.of(context).textTheme.titleMedium
                             ?.copyWith(
                               color: LearningColors.canvasInk(context),
@@ -1646,10 +1687,27 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
                       ...List.generate(displayedSentences.length, (index) {
                         final sentence = displayedSentences[index];
                         if (index < completedSentences) {
-                          return _EssaySentenceCard(
-                            title: 'Sentence ${index + 1} · ${sentence.role}',
-                            body: _essaySentences[index],
-                            isLocked: true,
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: SoftPanel(
+                              child: ExpansionTile(
+                                key: Key('essay_completed_sentence_$index'),
+                                tilePadding: EdgeInsets.zero,
+                                title: Text(
+                                  'Sentence ${index + 1} · ${sentence.role}',
+                                ),
+                                subtitle: const Text('Review saved choices'),
+                                children: [
+                                  _buildEssaySentenceEditor(
+                                    context,
+                                    sentence,
+                                    index + 1,
+                                    learnFirst: sentence.learnFirst,
+                                    readOnly: true,
+                                  ),
+                                ],
+                              ),
+                            ),
                           );
                         }
 
@@ -1671,7 +1729,7 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
                       }),
                       const SizedBox(height: AppSpacing.section),
                     ],
-                    if (isSubmissionFormUnlocked) ...[
+                    if (showFinalEssay) ...[
                       SoftPanel(
                         colors: [LearningColors.surface(context)],
                         child: Column(
@@ -1786,29 +1844,37 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
                       ),
                     ],
                     const SizedBox(height: AppSpacing.section),
-                    GradientButton(
-                      label: canSubmit
-                          ? (_isSubmitting
-                                ? 'Saving Mission...'
-                                : 'Submit Essay Mission')
-                          : !isComplete
-                          ? 'Complete the current sentence'
-                          : !allRequiredBlanksComplete
-                          ? 'Finish all blanks before submit'
-                          : !hasWordMinimum
-                          ? 'Reach minimum words to submit'
-                          : !hasSubmissionEssayMinimum
-                          ? 'Write at least 100 words to submit'
-                          : exceedsSubmissionEssayMaximum
-                          ? 'Reduce final essay to 500 words'
-                          : 'Reduce words to submit',
-                      colors: canSubmit
-                          ? const [AppPalette.primaryBlue, AppPalette.sun]
-                          : const [Color(0xFFD7DDEA), Color(0xFFC7D2E7)],
-                      onPressed: canSubmit && !_isSubmitting
-                          ? _completeMission
-                          : () {},
-                    ),
+                    if (isSubmissionFormUnlocked && !showFinalEssay)
+                      GradientButton(
+                        label: 'Continue to final essay',
+                        colors: const [AppPalette.primaryBlue, AppPalette.sun],
+                        onPressed: () =>
+                            setState(() => _showEssayBuilderReview = false),
+                      ),
+                    if (showFinalEssay || !isSubmissionFormUnlocked)
+                      GradientButton(
+                        label: canSubmit
+                            ? (_isSubmitting
+                                  ? 'Saving Mission...'
+                                  : 'Submit Essay Mission')
+                            : !isComplete
+                            ? 'Complete the current sentence'
+                            : !allRequiredBlanksComplete
+                            ? 'Finish all blanks before submit'
+                            : !hasWordMinimum
+                            ? 'Reach minimum words to submit'
+                            : !hasSubmissionEssayMinimum
+                            ? 'Write at least 100 words to submit'
+                            : exceedsSubmissionEssayMaximum
+                            ? 'Reduce final essay to 500 words'
+                            : 'Reduce words to submit',
+                        colors: canSubmit
+                            ? const [AppPalette.primaryBlue, AppPalette.sun]
+                            : const [Color(0xFFD7DDEA), Color(0xFFC7D2E7)],
+                        onPressed: canSubmit && !_isSubmitting
+                            ? _completeMission
+                            : () {},
+                      ),
                     if (_errorMessage != null) ...[
                       const SizedBox(height: 10),
                       Text(
@@ -1828,7 +1894,7 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            isSubmissionFormUnlocked
+                            showFinalEssay
                                 ? 'Your guided essay'
                                 : 'My essay · live preview',
                             style: Theme.of(context).textTheme.titleMedium,
@@ -1914,7 +1980,7 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
                       ),
                     ),
                     const SizedBox(height: 18),
-                    if (isSubmissionFormUnlocked)
+                    if (showFinalEssay)
                       EssayQuestionPanel(
                         api: _api,
                         token: widget.session.token,
@@ -2284,6 +2350,7 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
     EssayBuilderSentence sentence,
     int displayIndex, {
     required EssaySentenceLearnFirst learnFirst,
+    bool readOnly = false,
   }) {
     // WHY: Use the scoped learning theme for sentence text and editable blanks,
     // including dark mode, instead of this State's parent dashboard theme.
@@ -2359,12 +2426,16 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
                                     isSelected:
                                         _essaySelections[part.blankId] == key,
                                     isCorrect: false,
-                                    answerLocked: false,
-                                    onTap: () => _selectEssayOption(
-                                      sentence: sentence,
-                                      part: part,
-                                      optionKey: key,
-                                    ),
+                                    // WHY: Reviewing a completed sentence must
+                                    // not clear evidence or append it twice.
+                                    answerLocked: readOnly,
+                                    onTap: readOnly
+                                        ? null
+                                        : () => _selectEssayOption(
+                                            sentence: sentence,
+                                            part: part,
+                                            optionKey: key,
+                                          ),
                                   ),
                                 ),
                               )
