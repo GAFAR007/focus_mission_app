@@ -26,6 +26,7 @@ import '../../../shared/models/focus_mission_models.dart';
 import '../../../shared/widgets/focus_scaffold.dart';
 import '../../../shared/widgets/gradient_button.dart';
 import '../../../shared/widgets/soft_panel.dart';
+import '../../../shared/widgets/student_answer_input.dart';
 import '../../../shared/widgets/question_picture.dart';
 import 'standalone_paper_focus_monitor_stub.dart'
     if (dart.library.html) 'standalone_paper_focus_monitor_web.dart';
@@ -1316,38 +1317,42 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
                                   ),
                             ],
                             if (!showEssayChoices)
-                              TextFormField(
-                                key: ValueKey(
-                                  'paper-answer-${session.id}-$_currentIndex',
-                                ),
-                                readOnly: _isSubmitting,
-                                controller: _textControllers.putIfAbsent(
-                                  _currentIndex,
-                                  () => TextEditingController(
-                                    text: response?.textAnswer ?? '',
+                              StudentAnswerInput(
+                                child: TextFormField(
+                                  selectionControls:
+                                      StudentAnswerInput.selectionControls,
+                                  key: ValueKey(
+                                    'paper-answer-${session.id}-$_currentIndex',
                                   ),
-                                ),
-                                minLines:
-                                    item.itemType.trim().toUpperCase() ==
-                                        'THEORY'
-                                    ? 8
-                                    : 3,
-                                maxLines:
-                                    item.itemType.trim().toUpperCase() ==
-                                        'THEORY'
-                                    ? 12
-                                    : 4,
-                                decoration: InputDecoration(
-                                  labelText:
+                                  readOnly: _isSubmitting,
+                                  controller: _textControllers.putIfAbsent(
+                                    _currentIndex,
+                                    () => TextEditingController(
+                                      text: response?.textAnswer ?? '',
+                                    ),
+                                  ),
+                                  minLines:
                                       item.itemType.trim().toUpperCase() ==
                                           'THEORY'
-                                      ? 'Write your answer'
-                                      : 'Fill the gap answer',
+                                      ? 8
+                                      : 3,
+                                  maxLines:
+                                      item.itemType.trim().toUpperCase() ==
+                                          'THEORY'
+                                      ? 12
+                                      : 4,
+                                  decoration: InputDecoration(
+                                    labelText:
+                                        item.itemType.trim().toUpperCase() ==
+                                            'THEORY'
+                                        ? 'Write your answer'
+                                        : 'Fill the gap answer',
+                                  ),
+                                  onChanged: (_) {
+                                    setState(() {});
+                                    _scheduleTextAutosave(_currentIndex);
+                                  },
                                 ),
-                                onChanged: (_) {
-                                  setState(() {});
-                                  _scheduleTextAutosave(_currentIndex);
-                                },
                               ),
                             const SizedBox(height: 10),
                             Row(

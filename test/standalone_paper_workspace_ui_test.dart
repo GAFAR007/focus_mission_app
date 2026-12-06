@@ -18,6 +18,7 @@ import 'package:focus_mission_app/features/teacher/models/standalone_paper_model
 import 'package:focus_mission_app/features/teacher/presentation/standalone_paper_screen.dart';
 import 'package:focus_mission_app/shared/models/focus_mission_models.dart';
 import 'package:focus_mission_app/shared/widgets/focus_scaffold.dart';
+import 'package:focus_mission_app/shared/widgets/student_answer_input.dart';
 
 const _captureDir = String.fromEnvironment('FOCUS_PAPER_CAPTURE_DIR');
 final _captureKey = GlobalKey();
@@ -449,6 +450,13 @@ void main() {
           await tester.ensureVisible(find.byType(TextFormField));
           const writing =
               'Clear information helps customers compare the products before placing an order.';
+          expect(find.byType(StudentAnswerInput), findsOneWidget);
+          final answerField = tester.widget<TextField>(find.byType(TextField));
+          expect(answerField.enableInteractiveSelection, isTrue);
+          expect(
+            answerField.selectionControls,
+            same(StudentAnswerInput.selectionControls),
+          );
           await tester.enterText(find.byType(TextFormField), writing);
           await _tap(tester, 'Multiple choice');
           await _tap(tester, 'Theory & essay');

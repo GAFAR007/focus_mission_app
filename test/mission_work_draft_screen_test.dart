@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:focus_mission_app/core/utils/focus_mission_api.dart';
 import 'package:focus_mission_app/features/student/presentation/mission_play_screen.dart';
 import 'package:focus_mission_app/shared/models/focus_mission_models.dart';
+import 'package:focus_mission_app/shared/widgets/student_answer_input.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -225,6 +226,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('My exact saved theory answer'), findsOneWidget);
     final field = find.byType(TextField).first;
+    await _verifyAnswerPasteGuard(tester, field);
     await tester.enterText(field, 'Edited exact theory answer stays here');
     await tester.pump(const Duration(milliseconds: 1600));
     await tester.pumpAndSettle();
@@ -349,6 +351,7 @@ void main() {
 
     expect(find.text('Online sales are useful.'), findsWidgets);
     expect(find.text('My exact saved final essay text'), findsOneWidget);
+    await _verifyAnswerPasteGuard(tester, find.byType(TextField).first);
     expect(find.text('Sentence 2 of 1'), findsNothing);
   });
 
@@ -397,4 +400,25 @@ void main() {
     expect(find.textContaining('above 140'), findsNothing);
     expect(find.text('Submit Essay Mission'), findsOneWidget);
   });
+}
+
+Future<void> _verifyAnswerPasteGuard(WidgetTester tester, Finder field) async {
+  expect(
+    find.ancestor(of: field, matching: find.byType(StudentAnswerInput)),
+    findsOneWidget,
+  );
+  final widget = tester.widget<TextField>(field);
+  expect(widget.enableInteractiveSelection, isTrue);
+  expect(widget.selectionControls, same(StudentAnswerInput.selectionControls));
+  final savedText = widget.controller!.text;
+  await tester.ensureVisible(field);
+  await tester.tap(field);
+  await tester.pumpAndSettle();
+  final editable = tester.state<EditableTextState>(
+    find.descendant(of: field, matching: find.byType(EditableText)),
+  );
+  // WHY: Native desktop Edit > Paste uses a selector rather than a key event.
+  editable.performSelector('paste:');
+  await tester.pumpAndSettle();
+  expect(widget.controller!.text, savedText);
 }

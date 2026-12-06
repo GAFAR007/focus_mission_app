@@ -17,7 +17,6 @@ import 'dart:math' as math;
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../../core/constants/app_palette.dart';
 import '../../../core/constants/app_spacing.dart';
@@ -33,6 +32,7 @@ import '../../../shared/widgets/question_evidence_panel.dart';
 import '../../../shared/widgets/question_picture.dart';
 import '../../../shared/widgets/question_reference_panel.dart';
 import '../../../shared/widgets/soft_panel.dart';
+import '../../../shared/widgets/student_answer_input.dart';
 import 'celebration_sound_stub.dart'
     if (dart.library.html) 'celebration_sound_web.dart'
     as celebration_sound;
@@ -1233,27 +1233,14 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
                                   ),
                             ),
                             const SizedBox(height: AppSpacing.item),
-                            Shortcuts(
-                              shortcuts: const <ShortcutActivator, Intent>{
-                                SingleActivator(
-                                  LogicalKeyboardKey.keyV,
-                                  control: true,
-                                ): DoNothingAndStopPropagationIntent(),
-                                SingleActivator(
-                                  LogicalKeyboardKey.keyV,
-                                  meta: true,
-                                ): DoNothingAndStopPropagationIntent(),
-                                SingleActivator(
-                                  LogicalKeyboardKey.insert,
-                                  shift: true,
-                                ): DoNothingAndStopPropagationIntent(),
-                              },
+                            StudentAnswerInput(
                               child: TextField(
                                 controller: controller,
                                 minLines: 5,
                                 maxLines: 8,
                                 enabled: !_isSubmitting,
-                                enableInteractiveSelection: false,
+                                selectionControls:
+                                    StudentAnswerInput.selectionControls,
                                 onChanged: (value) {
                                   setState(() {
                                     _errorMessage = null;
@@ -1748,26 +1735,13 @@ class _MissionPlayScreenState extends State<MissionPlayScreen>
                                   ),
                             ),
                             const SizedBox(height: 10),
-                            Shortcuts(
-                              shortcuts: const <ShortcutActivator, Intent>{
-                                SingleActivator(
-                                  LogicalKeyboardKey.keyV,
-                                  control: true,
-                                ): DoNothingAndStopPropagationIntent(),
-                                SingleActivator(
-                                  LogicalKeyboardKey.keyV,
-                                  meta: true,
-                                ): DoNothingAndStopPropagationIntent(),
-                                SingleActivator(
-                                  LogicalKeyboardKey.insert,
-                                  shift: true,
-                                ): DoNothingAndStopPropagationIntent(),
-                              },
+                            StudentAnswerInput(
                               child: TextField(
                                 controller: _essaySubmissionController,
                                 minLines: 14,
                                 maxLines: 20,
-                                enableInteractiveSelection: false,
+                                selectionControls:
+                                    StudentAnswerInput.selectionControls,
                                 onChanged: (_) {
                                   setState(() {
                                     _errorMessage = null;
