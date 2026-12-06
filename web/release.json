@@ -1,6 +1,28 @@
 {
-  "version": "2.21.1",
+  "version": "2.22.0",
   "releases": [
+    {
+      "version": "2.22.0",
+      "previousVersion": "2.21.1",
+      "releasedAt": "2026-12-06T03:49:33.020Z",
+      "title": "Mission-style Test and Exam questions",
+      "changes": {
+        "new": [
+          "Switch between multiple choice, theory and essay, and fill-gap questions from clear type tabs in student papers and teacher review."
+        ],
+        "improved": [
+          "Tests and Exams use the mission workspace layout with yellow learning cards, large answer cards and a question progress list.",
+          "Students see a digital hours, minutes and seconds countdown using the existing paper time limit."
+        ],
+        "fixed": [
+          "Long papers keep their progress numbers within the screen."
+        ]
+      },
+      "source": {
+        "frontend": "840c9a282dbb8101342d7615785f78913d303c91",
+        "backend": "3fc48e616b9d0b3cb5b400a0121351afaa5c5094"
+      }
+    },
     {
       "version": "2.21.1",
       "previousVersion": "2.21.0",
