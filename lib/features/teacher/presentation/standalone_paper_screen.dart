@@ -374,8 +374,8 @@ class _StandalonePaperLibraryScreenState
                   DropdownMenuItem(
                     value: source.id,
                     child: Text(
-                      '${source.subject?.name ?? ''} · ${source.unitLabel} · ${source.title} · ${source.paperKind == 'EXAM' ? 'Exam' : 'Test'} · ${source.isDraft ? 'Draft' : 'Published'} · Variation ${_availablePapers.indexOf(source) + 1}',
-                      maxLines: 2,
+                      '${source.unitNumber == null ? 'Unit not assigned' : 'Unit ${source.unitNumber}'} · ${source.paperKind == 'EXAM' ? 'Exam' : 'Test'} · Variation ${_availablePapers.indexOf(source) + 1} · ${source.isDraft ? 'Draft' : 'Published'} · ${source.title} · ${source.subject?.name ?? ''}',
+                      maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -387,7 +387,7 @@ class _StandalonePaperLibraryScreenState
             const SizedBox(height: 12),
             if (selected != null)
               Text(
-                '${selected.itemCount} questions · ${selected.unitLabel}. A separate draft will be added for ${_student.name}.',
+                '${selected.title}\n${selected.subject?.name ?? ''} · ${selected.unitLabel}\n${selected.itemCount} questions. A separate draft will be added for ${_student.name}.',
               ),
             const SizedBox(height: 8),
             Align(
