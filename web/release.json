@@ -1,6 +1,26 @@
 {
-  "version": "2.25.0",
+  "version": "2.25.1",
   "releases": [
+    {
+      "version": "2.25.1",
+      "previousVersion": "2.25.0",
+      "releasedAt": "2026-12-06T07:14:48.780Z",
+      "title": "PowerPoint reference links and student workspace",
+      "changes": {
+        "new": [],
+        "improved": [
+          "Keep references in a compact linked footer and leave space for student images and expanded answers."
+        ],
+        "fixed": [
+          "Keep ordinary teacher feedback together rather than creating near-empty continuation slides.",
+          "Open reference links from both their text and reference object, with clear PowerPoint opening instructions."
+        ]
+      },
+      "source": {
+        "frontend": "cdf3b7f780b20ae15f8369b7664dadef1cabda7b",
+        "backend": "3061d6db6b196574bfa03b38f4cae4434d06b406"
+      }
+    },
     {
       "version": "2.25.0",
       "previousVersion": "2.24.1",
