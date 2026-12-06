@@ -8,8 +8,8 @@
  * touching the mission player.
  * HOW:
  * Start or resume the student's paper session from the backend, render one
- * item at a time, autosave responses, heartbeat the server, and react to
- * timer expiry or integrity locks in real time.
+ * item at a time, serialize autosaves without replacing live writing with
+ * server snapshots, heartbeat the server, and honor expiry or integrity locks.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
@@ -64,6 +64,10 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
   final Map<int, TextEditingController> _textControllers =
       <int, TextEditingController>{};
   final Map<int, Timer> _textAutosaveTimers = <int, Timer>{};
+  final Map<int, String> _savedTextAnswers = <int, String>{};
+  final Set<int> _savingTextIndexes = <int>{};
+  final Set<int> _textSaveErrors = <int>{};
+  Future<void> _progressSaveQueue = Future<void>.value();
   final Map<String, DateTime> _recentIntegrityEvents = <String, DateTime>{};
   Timer? _heartbeatTimer;
   Timer? _countdownTimer;
@@ -154,7 +158,7 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
         return;
       }
 
-      _applyStartedSession(started);
+      _applyStartedSession(started, isStartOrResume: true);
       setState(() => _isLoading = false);
     } catch (error) {
       if (!mounted) {
@@ -167,12 +171,43 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
     }
   }
 
-  void _applyStartedSession(StartedStandalonePaperSession started) {
+  void _applyStartedSession(
+    StartedStandalonePaperSession started, {
+    bool isStartOrResume = false,
+  }) {
+    // WHY: An older in-flight heartbeat must never reopen a server-locked or
+    // submitted sitting. Only a fresh start/resume can restore an active one.
+    if (!isStartOrResume &&
+        _sessionState?.id == started.session.id &&
+        !_isSessionActive &&
+        started.session.isActive) {
+      return;
+    }
+    final restorePosition =
+        _sessionState == null || _sessionState!.id != started.session.id;
+    if (restorePosition && _sessionState != null) {
+      // WHY: A teacher reset creates a different sitting. Never carry an old
+      // attempt's answers into the new one.
+      for (final timer in _textAutosaveTimers.values) {
+        timer.cancel();
+      }
+      _textAutosaveTimers.clear();
+      for (final controller in _textControllers.values) {
+        controller.dispose();
+      }
+      _textControllers.clear();
+      _savedTextAnswers.clear();
+      _textSaveErrors.clear();
+    }
     _paper = started.paper;
     _sessionState = started.session;
     _sessionMessage = started.message.trim();
     _syncControllersFromSession();
-    _currentIndex = _safeItemIndex(started.session.currentItemIndex);
+    // WHY: Background replies describe where the student was when requested;
+    // only initial restore should choose the visible question from the server.
+    if (restorePosition) {
+      _currentIndex = _safeItemIndex(started.session.currentItemIndex);
+    }
     _updateRuntimeMonitors();
     if (_sessionMessage.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -193,20 +228,21 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
       return;
     }
     final expectedIndexes = <int>{};
-    for (final response in session.responses) {
-      final itemType = response.itemType.trim().toUpperCase();
+    for (final item in _paperOrThrow.items) {
+      final itemType = item.itemType.trim().toUpperCase();
       if (itemType == 'OBJECTIVE') {
         continue;
       }
-      expectedIndexes.add(response.itemIndex);
+      final index = item.itemIndex;
+      final savedText = _responseFor(index)?.textAnswer ?? '';
+      expectedIndexes.add(index);
+      // WHY: Initialize once, as Theory/Essay missions do. Heartbeats, flags,
+      // navigation and slow saves must not overwrite newer text or its cursor.
       _textControllers.putIfAbsent(
-        response.itemIndex,
-        () => TextEditingController(text: response.textAnswer),
+        index,
+        () => TextEditingController(text: savedText),
       );
-      final controller = _textControllers[response.itemIndex]!;
-      if (controller.text != response.textAnswer) {
-        controller.text = response.textAnswer;
-      }
+      _savedTextAnswers.putIfAbsent(index, () => savedText.trim());
     }
 
     final staleIndexes = _textControllers.keys
@@ -215,6 +251,8 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
     for (final index in staleIndexes) {
       _textAutosaveTimers.remove(index)?.cancel();
       _textControllers.remove(index)?.dispose();
+      _savedTextAnswers.remove(index);
+      _textSaveErrors.remove(index);
     }
   }
 
@@ -296,6 +334,9 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
         return;
       }
       setState(() => _applyStartedSession(started));
+      // WHY: Retry unsaved writing after connectivity returns, including long
+      // stretches of continuous typing that have not reached the debounce yet.
+      unawaited(_flushTextAnswers());
     } catch (_) {
       // WHY: Heartbeat failure should not crash the sitting UI. The next save
       // or refresh will reconcile with the backend if the network blips.
@@ -367,38 +408,51 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
     }
   }
 
-  Future<void> _saveObjectiveAnswer(
-    int itemIndex,
-    int selectedOptionIndex,
-  ) async {
-    final session = _sessionState;
-    if (session == null || !_isSessionActive) {
-      return;
-    }
+  Future<void> _saveObjectiveAnswer(int itemIndex, int selectedOptionIndex) =>
+      _queueProgressSave(() async {
+        final session = _sessionState;
+        if (!mounted || session == null || !_isSessionActive) {
+          return;
+        }
 
-    try {
-      final started = await _api.saveStandalonePaperSessionProgress(
-        token: widget.session.token,
-        studentId: widget.session.user.id,
-        sessionId: session.id,
-        itemIndex: itemIndex,
-        selectedOptionIndex: selectedOptionIndex,
-        flagged: _responseFor(itemIndex)?.flagged,
-        currentItemIndex: _currentIndex,
-      );
-      if (!mounted) {
-        return;
-      }
-      setState(() => _applyStartedSession(started));
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error.toString())));
-    }
+        try {
+          final started = await _api.saveStandalonePaperSessionProgress(
+            token: widget.session.token,
+            studentId: widget.session.user.id,
+            sessionId: session.id,
+            itemIndex: itemIndex,
+            selectedOptionIndex: selectedOptionIndex,
+            flagged: _responseFor(itemIndex)?.flagged,
+            currentItemIndex: _currentIndex,
+          );
+          if (!mounted) {
+            return;
+          }
+          setState(() => _applyStartedSession(started));
+        } catch (error) {
+          if (!mounted) {
+            return;
+          }
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(error.toString())));
+        }
+      });
+
+  Future<T> _queueProgressSave<T>(Future<T> Function() save) {
+    // WHY: Response updates share one server session. Send them in order so
+    // an older autosave cannot arrive after a newer answer or navigation save.
+    final queued = _progressSaveQueue.then((_) => save());
+    _progressSaveQueue = queued.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stack) {},
+    );
+    return queued;
   }
+
+  bool _hasUnsavedText(int index) =>
+      _textControllers[index] != null &&
+      _textControllers[index]!.text.trim() != _savedTextAnswers[index];
 
   void _scheduleTextAutosave(int itemIndex) {
     if (!_isSessionActive) {
@@ -407,19 +461,32 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
 
     _textAutosaveTimers[itemIndex]?.cancel();
     _textAutosaveTimers[itemIndex] = Timer(_textAutosaveDelay, () {
-      _saveTextAnswer(itemIndex);
+      _textAutosaveTimers.remove(itemIndex);
+      unawaited(_saveTextAnswer(itemIndex));
     });
   }
 
-  Future<void> _saveTextAnswer(int itemIndex) async {
+  Future<bool> _saveTextAnswer(int itemIndex) {
+    _textAutosaveTimers.remove(itemIndex)?.cancel();
+    return _queueProgressSave(() => _persistTextAnswer(itemIndex));
+  }
+
+  Future<bool> _persistTextAnswer(int itemIndex) async {
     final session = _sessionState;
     final controller = _textControllers[itemIndex];
-    if (session == null ||
+    if (!mounted ||
+        session == null ||
         controller == null ||
         !_isSessionActive ||
         session.id.trim().isEmpty) {
-      return;
+      return false;
     }
+    if (!_hasUnsavedText(itemIndex)) return true;
+    final text = controller.text;
+    setState(() {
+      _savingTextIndexes.add(itemIndex);
+      _textSaveErrors.remove(itemIndex);
+    });
 
     try {
       final started = await _api.saveStandalonePaperSessionProgress(
@@ -427,50 +494,90 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
         studentId: widget.session.user.id,
         sessionId: session.id,
         itemIndex: itemIndex,
-        textAnswer: controller.text,
+        textAnswer: text,
         flagged: _responseFor(itemIndex)?.flagged,
         currentItemIndex: _currentIndex,
       );
       if (!mounted) {
-        return;
+        return false;
       }
-      setState(() => _applyStartedSession(started));
-    } catch (_) {}
+      setState(() {
+        _applyStartedSession(started);
+        // WHY: A successful HTTP response may instead report expiry/locking.
+        // Acknowledge only the answer actually persisted by the active server.
+        final persisted = started.session.responses.any(
+          (response) =>
+              response.itemIndex == itemIndex &&
+              response.textAnswer.trim() == text.trim(),
+        );
+        if (started.session.isActive && persisted) {
+          _savedTextAnswers[itemIndex] = text.trim();
+        } else {
+          _textSaveErrors.add(itemIndex);
+        }
+      });
+      return !_hasUnsavedText(itemIndex);
+    } catch (_) {
+      // WHY: Keep the student's text visible and retryable through a network
+      // failure; never claim Saved or silently submit an unsaved answer.
+      if (mounted) setState(() => _textSaveErrors.add(itemIndex));
+      return false;
+    } finally {
+      if (mounted) setState(() => _savingTextIndexes.remove(itemIndex));
+    }
+  }
+
+  Future<bool> _flushTextAnswers() async {
+    for (final index in _textControllers.keys.toList(growable: false)) {
+      if (!mounted) return false;
+      if (_hasUnsavedText(index) && !await _saveTextAnswer(index)) {
+        return false;
+      }
+    }
+    return mounted && !_textControllers.keys.any(_hasUnsavedText);
   }
 
   Future<void> _toggleFlag(int itemIndex) async {
-    final session = _sessionState;
-    if (session == null || !_isSessionActive) {
+    // WHY: A flag update includes the answer. Flush writing first and queue
+    // the update so toggling a flag cannot race an older autosave.
+    if (_textControllers.containsKey(itemIndex) &&
+        !await _saveTextAnswer(itemIndex)) {
       return;
     }
-    final response = _responseFor(itemIndex);
-    if (response == null) {
-      return;
-    }
-
-    final itemType = _paperOrThrow.items[itemIndex].itemType
-        .trim()
-        .toUpperCase();
-    try {
-      final started = await _api.saveStandalonePaperSessionProgress(
-        token: widget.session.token,
-        studentId: widget.session.user.id,
-        sessionId: session.id,
-        itemIndex: itemIndex,
-        selectedOptionIndex: itemType == 'OBJECTIVE'
-            ? response.selectedOptionIndex
-            : null,
-        textAnswer: itemType == 'OBJECTIVE'
-            ? null
-            : _textControllers[itemIndex]?.text ?? response.textAnswer,
-        flagged: !response.flagged,
-        currentItemIndex: _currentIndex,
-      );
-      if (!mounted) {
+    await _queueProgressSave(() async {
+      final session = _sessionState;
+      if (!mounted || session == null || !_isSessionActive) {
         return;
       }
-      setState(() => _applyStartedSession(started));
-    } catch (_) {}
+      final response = _responseFor(itemIndex);
+      if (response == null) {
+        return;
+      }
+
+      final itemType = _paperOrThrow.items[itemIndex].itemType
+          .trim()
+          .toUpperCase();
+      try {
+        final started = await _api.saveStandalonePaperSessionProgress(
+          token: widget.session.token,
+          studentId: widget.session.user.id,
+          sessionId: session.id,
+          itemIndex: itemIndex,
+          selectedOptionIndex: itemType == 'OBJECTIVE'
+              ? response.selectedOptionIndex
+              : null,
+          textAnswer: itemType == 'OBJECTIVE'
+              ? null
+              : _textControllers[itemIndex]?.text ?? response.textAnswer,
+          flagged: !response.flagged,
+          currentItemIndex: _currentIndex,
+        );
+        if (!mounted) {
+          return;
+        }
+        setState(() => _applyStartedSession(started));
+      } catch (_) {}
+    });
   }
 
   Future<void> _goToItem(int nextIndex) async {
@@ -485,40 +592,43 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
       await _saveTextAnswer(_currentIndex);
     }
 
+    if (!mounted) return;
     setState(() => _currentIndex = clampedIndex);
     if (_isSessionActive) {
-      final session = _sessionState;
-      if (session != null) {
-        try {
-          final started = await _api.saveStandalonePaperSessionProgress(
-            token: widget.session.token,
-            studentId: widget.session.user.id,
-            sessionId: session.id,
-            itemIndex: clampedIndex,
-            textAnswer:
-                _paperOrThrow.items[clampedIndex].itemType
-                        .trim()
-                        .toUpperCase() ==
-                    'OBJECTIVE'
-                ? null
-                : _textControllers[clampedIndex]?.text ??
-                      _responseFor(clampedIndex)?.textAnswer,
-            selectedOptionIndex:
-                _paperOrThrow.items[clampedIndex].itemType
-                        .trim()
-                        .toUpperCase() ==
-                    'OBJECTIVE'
-                ? _responseFor(clampedIndex)?.selectedOptionIndex
-                : null,
-            flagged: _responseFor(clampedIndex)?.flagged,
-            currentItemIndex: clampedIndex,
-          );
-          if (!mounted) {
-            return;
-          }
-          setState(() => _applyStartedSession(started));
-        } catch (_) {}
-      }
+      await _queueProgressSave(() async {
+        final session = _sessionState;
+        if (mounted && session != null && _isSessionActive) {
+          try {
+            final started = await _api.saveStandalonePaperSessionProgress(
+              token: widget.session.token,
+              studentId: widget.session.user.id,
+              sessionId: session.id,
+              itemIndex: clampedIndex,
+              textAnswer:
+                  _paperOrThrow.items[clampedIndex].itemType
+                          .trim()
+                          .toUpperCase() ==
+                      'OBJECTIVE'
+                  ? null
+                  : _textControllers[clampedIndex]?.text ??
+                        _responseFor(clampedIndex)?.textAnswer,
+              selectedOptionIndex:
+                  _paperOrThrow.items[clampedIndex].itemType
+                          .trim()
+                          .toUpperCase() ==
+                      'OBJECTIVE'
+                  ? _responseFor(clampedIndex)?.selectedOptionIndex
+                  : null,
+              flagged: _responseFor(clampedIndex)?.flagged,
+              currentItemIndex: clampedIndex,
+            );
+            if (!mounted) {
+              return;
+            }
+            setState(() => _applyStartedSession(started));
+          } catch (_) {}
+        }
+      });
     }
   }
 
@@ -529,11 +639,21 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
       return;
     }
 
-    if (paper.items[_currentIndex].itemType.trim().toUpperCase() !=
-        'OBJECTIVE') {
-      await _saveTextAnswer(_currentIndex);
+    // WHY: Every written answer must reach the server before manual final
+    // submission, including answers retained after an earlier offline save.
+    if (!await _flushTextAnswers()) {
+      if (mounted && _isSessionActive) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Your writing is still here. Retry saving before submitting.',
+            ),
+          ),
+        );
+      }
+      return;
     }
-    if (!mounted) {
+    if (!mounted || !_isSessionActive) {
       return;
     }
 
@@ -559,16 +679,21 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
       },
     );
 
-    if (confirmed != true || !mounted) {
+    if (confirmed != true ||
+        !mounted ||
+        !_isSessionActive ||
+        !await _flushTextAnswers()) {
       return;
     }
 
     setState(() => _isSubmitting = true);
     try {
-      final started = await _api.submitStandalonePaperSession(
-        token: widget.session.token,
-        studentId: widget.session.user.id,
-        sessionId: session.id,
+      final started = await _queueProgressSave(
+        () => _api.submitStandalonePaperSession(
+          token: widget.session.token,
+          studentId: widget.session.user.id,
+          sessionId: session.id,
+        ),
       );
       if (!mounted) {
         return;
@@ -1030,6 +1155,10 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
                         const SizedBox(height: 12),
                       ],
                       TextFormField(
+                        key: ValueKey(
+                          'paper-answer-${session.id}-$_currentIndex',
+                        ),
+                        readOnly: _isSubmitting,
                         controller: _textControllers.putIfAbsent(
                           _currentIndex,
                           () => TextEditingController(
@@ -1054,6 +1183,30 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
                         },
                       ),
                       const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                _textSaveErrors.contains(_currentIndex)
+                                    ? 'Not saved yet. Your answer is still here.'
+                                    : _savingTextIndexes.contains(
+                                            _currentIndex,
+                                          ) ||
+                                          _hasUnsavedText(_currentIndex)
+                                    ? 'Saving...'
+                                    : 'Saved',
+                              ),
+                            ),
+                          ),
+                          if (_textSaveErrors.contains(_currentIndex))
+                            TextButton(
+                              onPressed: () => _saveTextAnswer(_currentIndex),
+                              child: const Text('Retry save'),
+                            ),
+                        ],
+                      ),
                       Wrap(
                         spacing: 10,
                         runSpacing: 10,
