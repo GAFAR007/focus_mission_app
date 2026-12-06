@@ -13,6 +13,7 @@ import 'package:focus_mission_app/core/utils/focus_mission_api.dart';
 import 'package:focus_mission_app/features/teacher/models/standalone_paper_models.dart';
 import 'package:focus_mission_app/features/teacher/presentation/standalone_paper_screen.dart';
 import 'package:focus_mission_app/shared/models/focus_mission_models.dart';
+import 'package:focus_mission_app/shared/widgets/safe_link_text.dart';
 
 const _session = AuthSession(
   token: 'synthetic-token',
@@ -86,6 +87,56 @@ class _PaperApi extends FocusMissionApi {
   final publishedIds = <String>[];
   bool failLoad = false;
   bool rejectPublish = false;
+  bool rejectUnpublish = false;
+  final updatedIds = <String>[];
+  final unpublishedIds = <String>[];
+
+  @override
+  Future<StandalonePaperDraft> updateStandalonePaper({
+    required String token,
+    required String paperId,
+    required String sessionType,
+    required String title,
+    required String teacherNote,
+    required String sourceUnitText,
+    required String sourceRawText,
+    required String sourceFileName,
+    required String sourceFileType,
+    required String targetDate,
+    required int durationMinutes,
+    required List<StandalonePaperItem> items,
+  }) async {
+    final old = papers.firstWhere((p) => p.id == paperId);
+    if (!old.isDraft) throw Exception('Unpublish first');
+    final saved = old.copyWith(
+      title: title,
+      teacherNote: teacherNote,
+      sourceUnitText: sourceUnitText,
+      sessionType: sessionType,
+      targetDate: targetDate,
+      durationMinutes: durationMinutes,
+      items: items,
+    );
+    updatedIds.add(paperId);
+    papers = [for (final p in papers) p.id == paperId ? saved : p];
+    return saved;
+  }
+
+  @override
+  Future<StandalonePaperDraft> unpublishStandalonePaper({
+    required String token,
+    required String paperId,
+  }) async {
+    if (rejectUnpublish) {
+      throw Exception('Active sitting prevents unpublishing');
+    }
+    unpublishedIds.add(paperId);
+    final saved = papers
+        .firstWhere((p) => p.id == paperId)
+        .copyWith(status: 'draft');
+    papers = [for (final p in papers) p.id == paperId ? saved : p];
+    return saved;
+  }
 
   @override
   Future<List<StandalonePaperDraft>> fetchStandalonePapers({
@@ -139,7 +190,207 @@ Future<void> _pump(
   await tester.pumpAndSettle();
 }
 
+Future<void> _tapText(WidgetTester tester, String label) async {
+  FocusManager.instance.primaryFocus?.unfocus();
+  final target = find.text(label).first;
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
+Finder _previewText(String text) => find.byWidgetPredicate(
+  (widget) => widget is SafeLinkText && widget.text == text,
+);
+
 void main() {
+  setUp(() => WidgetController.hitTestWarningShouldBeFatal = true);
+  testWidgets('a removed paper cannot become a blank editable draft', (
+    tester,
+  ) async {
+    final api = _PaperApi();
+    await _pump(tester, api);
+    api.papers = [];
+    await tester.tap(find.byKey(const ValueKey('manage-paper-test-draft')));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('This paper is no longer available'),
+      findsOneWidget,
+    );
+    expect(find.byType(TextFormField), findsNothing);
+    expect(find.text('Save Test draft'), findsNothing);
+    await _tapText(tester, 'Back to papers');
+    expect(find.text('0 papers'), findsOneWidget);
+    expect(api.updatedIds, isEmpty);
+  });
+
+  testWidgets('question preview links directly to the same library editor', (
+    tester,
+  ) async {
+    final api = _PaperApi();
+    await _pump(tester, api);
+    await tester.tap(find.byKey(const ValueKey('preview-paper-test-draft')));
+    await tester.pumpAndSettle();
+    await _tapText(tester, 'Review & edit draft');
+    expect(find.widgetWithText(TextFormField, 'Prompt'), findsOneWidget);
+    expect(
+      Navigator.of(tester.element(find.byType(StandalonePaperScreen))).canPop(),
+      false,
+    );
+  });
+
+  for (final kind in ['TEST', 'EXAM']) {
+    final label = kind == 'TEST' ? 'Test' : 'Exam';
+    final id = kind == 'TEST' ? 'test-draft' : 'exam-draft';
+    testWidgets(
+      '$kind edits all formats in the library and saves the same paper',
+      (tester) async {
+        final api = _PaperApi();
+        await _pump(tester, api, size: const Size(390, 900));
+        await _tapText(tester, kind == 'TEST' ? 'Tests' : 'Exams');
+        await _tapText(tester, 'Drafts');
+        final review = find.byKey(ValueKey('manage-paper-$id'));
+        await tester.scrollUntilVisible(review.hitTestable(), 250);
+        await tester.tap(review);
+        await tester.pumpAndSettle();
+        expect(
+          Navigator.of(
+            tester.element(find.byType(StandalonePaperScreen)),
+          ).canPop(),
+          false,
+        );
+        final prompt = find.widgetWithText(TextFormField, 'Prompt');
+        await tester.ensureVisible(prompt);
+        await tester.enterText(prompt, 'My revised question?');
+        await _tapText(tester, 'Teacher preview');
+        expect(_previewText('My revised question?'), findsOneWidget);
+        expect(_previewText('Correct answer: B) Beta'), findsOneWidget);
+        await _tapText(tester, 'Student preview');
+        expect(_previewText('My revised question?'), findsOneWidget);
+        expect(_previewText('Correct answer: B) Beta'), findsNothing);
+        expect(find.text('Answer & marking notes'), findsNothing);
+        await _tapText(tester, 'Edit draft');
+        expect(
+          tester.widget<TextFormField>(prompt).controller!.text,
+          'My revised question?',
+        );
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('review-question-1')),
+        );
+        await tester.tap(find.byKey(const ValueKey('review-question-1')));
+        await tester.pumpAndSettle();
+        final gapPrompt = find.widgetWithText(
+          TextFormField,
+          'Prompt with blank',
+        );
+        await tester.ensureVisible(gapPrompt);
+        await tester.enterText(gapPrompt, 'Our file is _____.');
+        await _tapText(tester, 'Student preview');
+        expect(_previewText('Our file is _____.'), findsOneWidget);
+        expect(_previewText('Expected answer: index.html'), findsNothing);
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('review-question-2')),
+        );
+        await tester.tap(find.byKey(const ValueKey('review-question-2')));
+        await tester.pumpAndSettle();
+        await _tapText(tester, 'Edit draft');
+        await tester.ensureVisible(prompt);
+        await tester.enterText(prompt, 'Explain the revised check.');
+        await _tapText(tester, 'Teacher preview');
+        expect(
+          _previewText('Expected answer: Save and click the link.'),
+          findsOneWidget,
+        );
+        await _tapText(tester, 'Student preview');
+        expect(
+          _previewText('Expected answer: Save and click the link.'),
+          findsNothing,
+        );
+        expect(find.text('Minimum 30 words'), findsOneWidget);
+        await _tapText(tester, 'Save $label draft');
+        expect(api.updatedIds, [id]);
+        final saved = api.papers.firstWhere((p) => p.id == id);
+        expect(saved.items.map((i) => i.prompt), [
+          'My revised question?',
+          'Our file is _____.',
+          'Explain the revised check.',
+        ]);
+        expect(saved.items[0].correctIndex, 1);
+        expect(saved.items[1].expectedAnswer, 'index.html');
+        await _tapText(tester, 'Back to papers');
+        expect(find.text('Leave draft review?'), findsNothing);
+        expect(
+          tester
+              .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Drafts'))
+              .selected,
+          true,
+        );
+        await tester.scrollUntilVisible(review.hitTestable(), 250);
+        await tester.tap(review);
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<TextFormField>(prompt).controller!.text,
+          'My revised question?',
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('leaving protects unsaved changes and publishing requires save', (
+    tester,
+  ) async {
+    final api = _PaperApi();
+    await _pump(tester, api);
+    await tester.tap(find.byKey(const ValueKey('manage-paper-test-draft')));
+    await tester.pumpAndSettle();
+    final prompt = find.widgetWithText(TextFormField, 'Prompt');
+    await tester.enterText(prompt, 'Keep my draft changes.');
+    await _tapText(tester, 'Publish Test');
+    expect(api.publishedIds, isEmpty);
+    expect(
+      find.text('Save the draft before publishing your changes.'),
+      findsOneWidget,
+    );
+    await _tapText(tester, 'Back to papers');
+    expect(find.text('Leave draft review?'), findsOneWidget);
+    await _tapText(tester, 'Keep editing');
+    expect(
+      tester.widget<TextFormField>(prompt).controller!.text,
+      'Keep my draft changes.',
+    );
+    await _tapText(tester, 'Back to papers');
+    await _tapText(tester, 'Discard changes');
+    expect(find.byType(StandalonePaperScreen), findsNothing);
+    expect(api.updatedIds, isEmpty);
+    expect(api.papers.first.items.first.prompt, 'Which link works?');
+  });
+
+  testWidgets(
+    'published preview respects rejected unpublish before enabling edits',
+    (tester) async {
+      final api = _PaperApi()..rejectUnpublish = true;
+      await _pump(tester, api);
+      await tester.tap(find.byKey(const ValueKey('manage-paper-test-live')));
+      await tester.pumpAndSettle();
+      expect(_previewText('Which link works?'), findsOneWidget);
+      await _tapText(tester, 'Edit draft');
+      expect(find.widgetWithText(TextFormField, 'Prompt'), findsNothing);
+      await _tapText(tester, 'Unpublish Test to edit');
+      expect(
+        find.textContaining('Active sitting prevents unpublishing'),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(TextFormField, 'Prompt'), findsNothing);
+      expect(api.unpublishedIds, isEmpty);
+      api.rejectUnpublish = false;
+      await _tapText(tester, 'Unpublish Test to edit');
+      expect(api.unpublishedIds, ['test-live']);
+      expect(find.widgetWithText(TextFormField, 'Prompt'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'loads this learner and composes subject, status and paper filters',
     (tester) async {

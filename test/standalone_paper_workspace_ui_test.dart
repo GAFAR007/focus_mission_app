@@ -414,7 +414,16 @@ void main() {
           tester,
           'editor-question-${size.width.toInt()}-${brightness.name}',
         );
-        expect(tester.takeException(), isNull);
+        for (final mode in ['Teacher preview', 'Student preview']) {
+          await _tap(tester, mode);
+          await tester.ensureVisible(find.widgetWithText(ChoiceChip, mode));
+          await tester.pumpAndSettle();
+          await _capture(
+            tester,
+            'review-${mode.split(' ').first.toLowerCase()}-${size.width.toInt()}-${brightness.name}',
+          );
+          expect(tester.takeException(), isNull);
+        }
         await tester.tap(find.byTooltip('Back'));
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
