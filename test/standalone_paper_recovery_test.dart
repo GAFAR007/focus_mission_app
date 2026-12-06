@@ -8,6 +8,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:focus_mission_app/core/theme/app_theme.dart';
 import 'package:focus_mission_app/core/utils/focus_mission_api.dart';
 import 'package:focus_mission_app/features/teacher/models/standalone_paper_models.dart';
@@ -70,6 +71,13 @@ StandalonePaperDraft _paper(
 });
 
 class _PaperApi extends FocusMissionApi {
+  @override
+  Future<List<ReportUnitOption>> fetchStandalonePaperUnits({
+    required String token,
+    required String studentId,
+    required String subjectId,
+  }) async => const [];
+
   List<StandalonePaperDraft> papers = [
     _paper('test-draft', 'Business draft', 'TEST', 'draft'),
     _paper('test-live', 'Business published', 'TEST', 'published'),
@@ -149,11 +157,18 @@ Future<void> _pump(
 }
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   testWidgets('teacher can reinstate a published paper with no saved attempt', (
     tester,
   ) async {
     final api = _PaperApi();
     await _pump(tester, api);
+    await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Published'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Published'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('manage-paper-test-live')),
+    );
     await tester.tap(find.byKey(const ValueKey('manage-paper-test-live')));
     await tester.pumpAndSettle();
     final button = find.text('Reinstate / resume');

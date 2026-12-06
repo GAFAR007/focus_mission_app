@@ -2033,6 +2033,48 @@ class FocusMissionApi {
     );
   }
 
+  Future<List<ReportUnitOption>> fetchStandalonePaperUnits({
+    required String token,
+    required String studentId,
+    required String subjectId,
+  }) async {
+    final json = await _requestJson(
+      'GET',
+      '/teacher/standalone-papers/$studentId/subjects/$subjectId/units',
+      token: token,
+    );
+    return (json['units'] as List<dynamic>? ?? const [])
+        .map(
+          (item) => ReportUnitOption.fromJson(
+            (item as Map<dynamic, dynamic>).cast<String, dynamic>(),
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  Future<StandalonePaperDraft> assignStandalonePaperUnit({
+    required String token,
+    required String paperId,
+    required String studentId,
+    required String unitId,
+    required String expectedUnitId,
+  }) async {
+    // WHY: Assignment is explicit and separate from editing published content.
+    final json = await _requestJson(
+      'PATCH',
+      '/teacher/standalone-papers/$paperId/unit',
+      token: token,
+      body: {
+        'studentId': studentId,
+        'unitId': unitId,
+        'expectedUnitId': expectedUnitId,
+      },
+    );
+    return StandalonePaperDraft.fromJson(
+      (json['paper'] as Map<dynamic, dynamic>).cast<String, dynamic>(),
+    );
+  }
+
   Future<List<StandalonePaperDraft>> fetchStandalonePapers({
     required String token,
     required String studentId,

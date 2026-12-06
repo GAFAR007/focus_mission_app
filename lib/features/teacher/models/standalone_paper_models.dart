@@ -144,6 +144,9 @@ class StandalonePaperDraft {
     required this.itemCount,
     required this.items,
     this.subject,
+    this.unitId = '',
+    this.unitTitle = '',
+    this.unitNumber,
   });
 
   final String id;
@@ -166,6 +169,20 @@ class StandalonePaperDraft {
   final int itemCount;
   final List<StandalonePaperItem> items;
   final StandalonePaperSubjectSummary? subject;
+  final String unitId;
+  final String unitTitle;
+  final int? unitNumber;
+
+  String get unitLabel {
+    if (unitId.isEmpty) return 'Unit not assigned';
+    if (unitNumber == null) {
+      return unitTitle.isEmpty ? 'Unit details unavailable' : unitTitle;
+    }
+    if (unitTitle.isEmpty || unitTitle.toLowerCase() == 'unit $unitNumber') {
+      return 'Unit $unitNumber';
+    }
+    return 'Unit $unitNumber – $unitTitle';
+  }
 
   bool get isDraft => status.trim().toLowerCase() == 'draft';
 
@@ -174,6 +191,11 @@ class StandalonePaperDraft {
       id: (json['id'] ?? '').toString(),
       teacherId: (json['teacherId'] ?? '').toString(),
       studentId: (json['studentId'] ?? '').toString(),
+      unitId: (json['unitId'] ?? '').toString(),
+      unitTitle: (_asMap(json['unit'])['title'] ?? '').toString(),
+      unitNumber: _asMap(json['unit'])['unitNumber'] == null
+          ? null
+          : _asInt(_asMap(json['unit'])['unitNumber']),
       paperKind: (json['paperKind'] ?? '').toString(),
       sessionType: (json['sessionType'] ?? '').toString(),
       title: (json['title'] ?? '').toString(),
@@ -219,6 +241,9 @@ class StandalonePaperDraft {
     int? itemCount,
     List<StandalonePaperItem>? items,
     StandalonePaperSubjectSummary? subject,
+    String? unitId,
+    String? unitTitle,
+    int? unitNumber,
   }) {
     return StandalonePaperDraft(
       id: id ?? this.id,
@@ -241,6 +266,9 @@ class StandalonePaperDraft {
       itemCount: itemCount ?? this.itemCount,
       items: items ?? this.items,
       subject: subject ?? this.subject,
+      unitId: unitId ?? this.unitId,
+      unitTitle: unitTitle ?? this.unitTitle,
+      unitNumber: unitNumber ?? this.unitNumber,
     );
   }
 
@@ -249,6 +277,8 @@ class StandalonePaperDraft {
       'id': id,
       'teacherId': teacherId,
       'studentId': studentId,
+      'unitId': unitId,
+      'unit': {'id': unitId, 'title': unitTitle, 'unitNumber': unitNumber},
       'paperKind': paperKind,
       'sessionType': sessionType,
       'title': title,

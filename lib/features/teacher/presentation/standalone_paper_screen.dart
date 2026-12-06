@@ -15,6 +15,7 @@
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/constants/app_palette.dart';
 import '../../../core/constants/app_spacing.dart';
@@ -34,11 +35,13 @@ class StandalonePaperLibraryScreen extends StatefulWidget {
     super.key,
     required this.session,
     required this.student,
+    this.students = const [],
     this.api,
   });
 
   final AuthSession session;
   final StudentSummary student;
+  final List<StudentSummary> students;
   final FocusMissionApi? api;
 
   @override
@@ -49,45 +52,170 @@ class StandalonePaperLibraryScreen extends StatefulWidget {
 class _StandalonePaperLibraryScreenState
     extends State<StandalonePaperLibraryScreen> {
   late final FocusMissionApi _api;
+  late StudentSummary _student;
   List<StandalonePaperDraft> _papers = const [];
+  Map<String, List<ReportUnitOption>> _unitsBySubject = {};
   String _kind = '';
   String _status = '';
   String _subjectId = '';
+  String _unitId = '';
+  String _paperId = '';
   bool _isLoading = true;
+  bool _isAssigning = false;
   String? _error;
-  StandalonePaperDraft? _reviewPaper;
+  String? _unitError;
+  int _loadGeneration = 0;
+  GlobalKey<_StandalonePaperScreenState> _editorKey = GlobalKey();
+  final _questionsKey = GlobalKey();
+
+  String get _preferenceKey =>
+      'paper-library:${widget.session.user.id}:${_student.id}';
+
+  List<StandalonePaperDraft> get _filtered => _papers
+      .where(
+        (paper) =>
+            (_kind.isEmpty || paper.paperKind == _kind) &&
+            (_status.isEmpty || paper.status == _status) &&
+            (_subjectId.isEmpty || paper.subject?.id == _subjectId) &&
+            (_unitId.isEmpty ||
+                (_unitId == 'unassigned'
+                    ? paper.unitId.isEmpty
+                    : paper.unitId == _unitId)),
+      )
+      .toList();
+
+  StandalonePaperDraft? get _selectedPaper {
+    for (final paper in _filtered) {
+      if (paper.id == _paperId) return paper;
+    }
+    return null;
+  }
 
   @override
   void initState() {
     super.initState();
     _api = widget.api ?? FocusMissionApi();
-    _loadPapers();
+    _student = widget.student;
+    // WHY: The teacher workspace's selected learner is authoritative on entry;
+    // restore that learner's valid paper/unit choices without switching identity.
+    _loadPapers(restore: true);
   }
 
-  Future<void> _loadPapers() async {
+  Future<bool> _allowChange() async =>
+      !_isAssigning &&
+      (await _editorKey.currentState?._allowLibraryChange() ?? true);
+
+  Future<void> _remember() async {
+    final key = _preferenceKey;
+    final value = jsonEncode({
+      'kind': _kind,
+      'status': _status,
+      'subject': _subjectId,
+      'unit': _unitId,
+      'paper': _paperId,
+    });
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setString(key, value);
+    } catch (_) {
+      // WHY: Browsing remains available when browser storage is unavailable.
+    }
+  }
+
+  void _selectValidPaper() {
+    final available = _filtered;
+    if (!available.any((paper) => paper.id == _paperId)) {
+      _paperId = available.isEmpty ? '' : available.first.id;
+      _editorKey = GlobalKey();
+    }
+  }
+
+  Future<void> _loadPapers({bool restore = false}) async {
+    final generation = ++_loadGeneration;
+    final studentId = _student.id;
+    final preferenceKey = _preferenceKey;
     setState(() {
       _isLoading = true;
       _error = null;
+      _unitError = null;
     });
     try {
-      // WHY: Existing teacher-scoped APIs provide both statuses for this learner;
-      // browsing must not depend on today's timetable subject or publish date.
+      Map<String, dynamic>? remembered;
+      if (restore) {
+        try {
+          final saved = (await SharedPreferences.getInstance()).getString(
+            preferenceKey,
+          );
+          if (saved != null) {
+            remembered = jsonDecode(saved) as Map<String, dynamic>;
+          }
+        } catch (_) {
+          /* WHY: An invalid local preference must not block real records. */
+        }
+      }
       final groups = await Future.wait([
         for (final kind in ['TEST', 'EXAM'])
           _api.fetchStandalonePapers(
             token: widget.session.token,
-            studentId: widget.student.id,
+            studentId: studentId,
             paperKind: kind,
           ),
       ]);
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
+      final papers = groups.expand((group) => group).toList()
+        ..sort(
+          (a, b) =>
+              (b.updatedAt ?? DateTime.tryParse(b.targetDate) ?? DateTime(1970))
+                  .compareTo(
+                    a.updatedAt ??
+                        DateTime.tryParse(a.targetDate) ??
+                        DateTime(1970),
+                  ),
+        );
+      final units = <String, List<ReportUnitOption>>{};
+      String? unitError;
+      for (final subjectId
+          in papers.map((p) => p.subject?.id).whereType<String>().toSet()) {
+        try {
+          units[subjectId] = await _api.fetchStandalonePaperUnits(
+            token: widget.session.token,
+            studentId: studentId,
+            subjectId: subjectId,
+          );
+        } catch (error) {
+          unitError = 'Units could not be loaded: $error';
+        }
+      }
+      // WHY: Late responses from a previous learner must never replace this learner's paper or results.
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
-        _papers = groups.expand((group) => group).toList()
-          ..sort((a, b) => b.targetDate.compareTo(a.targetDate));
+        _papers = papers;
+        _unitsBySubject = units;
+        _unitError = unitError;
+        if (remembered != null) {
+          _kind = ['TEST', 'EXAM'].contains(remembered['kind'])
+              ? remembered['kind'] as String
+              : '';
+          _status = ['draft', 'published'].contains(remembered['status'])
+              ? remembered['status'] as String
+              : '';
+          _subjectId =
+              papers.any((p) => p.subject?.id == remembered!['subject'])
+              ? remembered['subject'] as String
+              : '';
+          _unitId = remembered['unit']?.toString() ?? '';
+          _paperId = remembered['paper']?.toString() ?? '';
+        }
+        if (_unitId != 'unassigned' &&
+            !units.values.expand((v) => v).any((u) => u.id == _unitId)) {
+          _unitId = '';
+        }
+        _selectValidPaper();
         _isLoading = false;
       });
+      _remember();
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _error = error.toString();
         _isLoading = false;
@@ -95,400 +223,462 @@ class _StandalonePaperLibraryScreenState
     }
   }
 
-  Future<void> _openPaper(StandalonePaperDraft paper) async {
-    final subject = paper.subject;
-    if (subject == null || subject.id.isEmpty) return;
-    // WHY: Review stays in this library route and reuses the authoritative
-    // editor; filters remain selected when the teacher returns to the papers.
-    setState(() => _reviewPaper = paper);
+  Future<void> _changeFilter(VoidCallback change) async {
+    if (!await _allowChange() || !mounted) return;
+    setState(() {
+      change();
+      _selectValidPaper();
+    });
+    _remember();
   }
 
-  void _returnToLibrary() {
-    setState(() => _reviewPaper = null);
-    _loadPapers();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final paper = _reviewPaper;
-    final subject = paper?.subject;
-    if (paper != null && subject != null) {
-      return StandalonePaperScreen(
-        key: ValueKey('library-review-${paper.id}'),
-        session: widget.session,
-        students: [widget.student],
-        subject: SubjectSummary(
-          id: subject.id,
-          name: subject.name,
-          icon: subject.icon,
-          color: subject.color,
-        ),
-        initialTargetDate:
-            DateTime.tryParse(paper.targetDate) ?? DateTime.now(),
-        initialSessionType: paper.sessionType,
-        paperKind: paper.paperKind,
-        initialPaperId: paper.id,
-        onReturnToLibrary: _returnToLibrary,
-        api: _api,
-      );
+  Future<void> _changeLearner(String? id) async {
+    if (id == null || id == _student.id || !await _allowChange() || !mounted) {
+      return;
     }
-    return LearningWorkspace(child: Builder(builder: _buildWorkspace));
+    final student = widget.students.firstWhere((s) => s.id == id);
+    setState(() {
+      _student = student;
+      _papers = const [];
+      _unitsBySubject = {};
+      _subjectId = '';
+      _unitId = '';
+      _paperId = '';
+      _error = null;
+      _editorKey = GlobalKey();
+    });
+    await _loadPapers(restore: true);
   }
 
-  Widget _buildWorkspace(BuildContext context) {
-    final subjects = <String, String>{
-      for (final paper in _papers)
-        if (paper.subject != null) paper.subject!.id: paper.subject!.name,
-    };
-    final filtered = _papers
-        .where(
-          (paper) =>
-              (_kind.isEmpty || paper.paperKind == _kind) &&
-              (_status.isEmpty || paper.status == _status) &&
-              (_subjectId.isEmpty || paper.subject?.id == _subjectId),
-        )
-        .toList();
-    return FocusScaffold(
-      onBack: () => Navigator.of(context).pop(),
-      child: SafeArea(
-        child: ListView(
-          padding: EdgeInsets.all(
-            MediaQuery.sizeOf(context).width < 700 ? 12 : 60,
-          ),
-          children: [
-            LearningPageHeading(
-              teacher: true,
-              title: 'Tests & Exams',
-              subtitle: 'Review drafts and published questions.',
-              objectiveLabel: 'Learner',
-              objective: widget.student.name,
-            ),
-            LearningActivityStrip(
-              label: 'Paper library',
-              details: ['${_papers.length} saved papers'],
-              trailing: IconButton(
-                tooltip: 'Refresh papers',
-                onPressed: _isLoading ? null : _loadPapers,
-                icon: const Icon(Icons.refresh_rounded),
-              ),
-            ),
-            SoftPanel(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final entry in const {
-                        '': 'All papers',
-                        'TEST': 'Tests',
-                        'EXAM': 'Exams',
-                      }.entries)
-                        ChoiceChip(
-                          label: Text(entry.value),
-                          selected: _kind == entry.key,
-                          onSelected: (_) => setState(() => _kind = entry.key),
-                        ),
-                    ],
+  Future<void> _refresh() async {
+    if (!await _allowChange() || !mounted) return;
+    setState(() => _editorKey = GlobalKey());
+    await _loadPapers();
+  }
+
+  void _paperRemoved(String id) {
+    setState(() {
+      _papers = _papers.where((p) => p.id != id).toList();
+      _selectValidPaper();
+    });
+    _remember();
+  }
+
+  void _paperChanged(StandalonePaperDraft paper) {
+    if (!mounted || paper.studentId != _student.id) return;
+    setState(() {
+      _papers = _papers.map((p) => p.id == paper.id ? paper : p).toList();
+      // WHY: Save/publish updates the selected record in place; changing status must not discard its editor.
+      if (_status.isNotEmpty && _status != paper.status) _status = '';
+    });
+    _remember();
+  }
+
+  Future<void> _assignUnit(StandalonePaperDraft paper) async {
+    if (!await _allowChange() || !mounted) return;
+    final units = _unitsBySubject[paper.subject?.id] ?? const [];
+    String selected = units.any((u) => u.id == paper.unitId)
+        ? paper.unitId
+        : '';
+    final next = await showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('Change this learner’s unit assignment'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${_student.name} · ${paper.title}'),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: selected,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Assigned unit'),
+                items: [
+                  const DropdownMenuItem(
+                    value: '',
+                    child: Text('Unit not assigned'),
                   ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final entry in const {
-                        '': 'All statuses',
-                        'draft': 'Drafts',
-                        'published': 'Published',
-                      }.entries)
-                        ChoiceChip(
-                          label: Text(entry.value),
-                          selected: _status == entry.key,
-                          onSelected: (_) =>
-                              setState(() => _status = entry.key),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    key: ValueKey('paper-subject-$_subjectId'),
-                    initialValue: subjects.containsKey(_subjectId)
-                        ? _subjectId
-                        : '',
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Subject'),
-                    items: [
-                      const DropdownMenuItem(
-                        value: '',
-                        child: Text('All subjects'),
-                      ),
-                      for (final entry in subjects.entries)
-                        DropdownMenuItem(
-                          value: entry.key,
-                          child: Text(entry.value),
-                        ),
-                    ],
-                    onChanged: (value) =>
-                        setState(() => _subjectId = value ?? ''),
-                  ),
+                  for (final unit in units)
+                    DropdownMenuItem(
+                      value: unit.id,
+                      child: Text(_unitLabel(unit)),
+                    ),
                 ],
+                onChanged: (value) => update(() => selected = value ?? ''),
               ),
-            ),
-            const SizedBox(height: AppSpacing.item),
-            if (_isLoading)
-              const Center(child: CircularProgressIndicator())
-            else if (_error != null)
-              SoftPanel(
-                child: Column(
-                  children: [
-                    Text(_error!),
-                    TextButton(
-                      onPressed: _loadPapers,
-                      child: const Text('Retry'),
-                    ),
-                  ],
-                ),
-              )
-            else ...[
-              Text(
-                '${filtered.length} ${filtered.length == 1 ? 'paper' : 'papers'}',
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  color: LearningColors.canvasInk(context),
-                ),
+              const SizedBox(height: 12),
+              const Text(
+                'Only this learner’s paper assignment changes. Saved answers, marks and attempts are preserved.',
               ),
-              if (filtered.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 24),
-                  child: Text(
-                    'No Tests or Exams match these filters.',
-                    style: TextStyle(
-                      color: LearningColors.canvasMuted(context),
-                    ),
-                  ),
-                ),
-              for (final paper in filtered)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpacing.item),
-                  child: SoftPanel(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          paper.title,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            _InfoPill(
-                              label: paper.paperKind == 'EXAM'
-                                  ? 'Exam'
-                                  : 'Test',
-                            ),
-                            _InfoPill(
-                              label: paper.isDraft ? 'Draft' : 'Published',
-                            ),
-                            if (paper.subject != null)
-                              _InfoPill(label: paper.subject!.name),
-                            _InfoPill(
-                              label: paper.targetDate.isEmpty
-                                  ? 'No date'
-                                  : paper.targetDate,
-                            ),
-                            _InfoPill(
-                              label: paper.sessionType == 'afternoon'
-                                  ? 'Afternoon'
-                                  : 'Morning',
-                            ),
-                            _InfoPill(label: '${paper.items.length} questions'),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 10,
-                          children: [
-                            OutlinedButton.icon(
-                              key: ValueKey('preview-paper-${paper.id}'),
-                              onPressed: () => Navigator.of(context).push<void>(
-                                MaterialPageRoute(
-                                  builder: (_) => _PaperQuestionsScreen(
-                                    paper: paper,
-                                    onReview: paper.subject == null
-                                        ? null
-                                        : () {
-                                            Navigator.of(context).pop();
-                                            _openPaper(paper);
-                                          },
-                                  ),
-                                ),
-                              ),
-                              icon: const Icon(Icons.visibility_outlined),
-                              label: const Text('View questions'),
-                            ),
-                            FilledButton.icon(
-                              key: ValueKey('manage-paper-${paper.id}'),
-                              onPressed: paper.subject == null
-                                  ? null
-                                  : () => _openPaper(paper),
-                              icon: Icon(
-                                paper.isDraft
-                                    ? Icons.edit_note_rounded
-                                    : Icons.settings_outlined,
-                              ),
-                              label: Text(
-                                paper.isDraft
-                                    ? 'Review & edit draft'
-                                    : 'Review paper',
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
             ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, selected),
+              child: const Text('Save unit assignment'),
+            ),
           ],
         ),
       ),
     );
+    if (next == null || !mounted || next == paper.unitId) return;
+    setState(() => _isAssigning = true);
+    try {
+      final updated = await _api.assignStandalonePaperUnit(
+        token: widget.session.token,
+        paperId: paper.id,
+        studentId: _student.id,
+        unitId: next,
+        expectedUnitId: paper.unitId,
+      );
+      if (!mounted) return;
+      setState(() {
+        _papers = _papers.map((p) => p.id == updated.id ? updated : p).toList();
+        if (_unitId.isNotEmpty) _unitId = next.isEmpty ? 'unassigned' : next;
+      });
+      _remember();
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Unit assignment saved.')));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _isAssigning = false);
+    }
   }
-}
 
-class _PaperQuestionsScreen extends StatelessWidget {
-  const _PaperQuestionsScreen({required this.paper, this.onReview});
+  String _unitLabel(ReportUnitOption unit) => unit.unitNumber == null
+      ? unit.title
+      : unit.title.toLowerCase() == 'unit ${unit.unitNumber}'
+      ? unit.title
+      : 'Unit ${unit.unitNumber} – ${unit.title}';
 
-  final StandalonePaperDraft paper;
-  final VoidCallback? onReview;
+  void _showCopy(String tab) {
+    _editorKey.currentState?._showLibraryCopy(tab);
+    final context = _questionsKey.currentContext;
+    if (context != null) {
+      Scrollable.ensureVisible(
+        context,
+        duration: const Duration(milliseconds: 250),
+      );
+    }
+  }
 
   @override
-  Widget build(BuildContext context) =>
-      LearningWorkspace(child: Builder(builder: _buildWorkspace));
+  Widget build(BuildContext context) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, _) async {
+      if (!didPop && await _allowChange() && context.mounted) {
+        Navigator.of(context).pop();
+      }
+    },
+    child: LearningWorkspace(child: Builder(builder: _buildWorkspace)),
+  );
 
   Widget _buildWorkspace(BuildContext context) {
-    // WHY: A read-only teacher preview exposes the actual saved questions and
-    // answer keys without changing the draft or any student's submitted work.
+    final subjects = <String, String>{
+      for (final p in _papers)
+        if (p.subject != null) p.subject!.id: p.subject!.name,
+    };
+    final units = <String, ReportUnitOption>{
+      for (final entry in _unitsBySubject.entries)
+        if (_subjectId.isEmpty || entry.key == _subjectId)
+          for (final unit in entry.value) unit.id: unit,
+    };
+    final filtered = _filtered;
+    final paper = _selectedPaper;
     return FocusScaffold(
-      onBack: () => Navigator.of(context).pop(),
+      onBack: () async {
+        if (await _allowChange() && context.mounted) {
+          Navigator.of(context).pop();
+        }
+      },
       child: SafeArea(
-        child: ListView(
+        child: SingleChildScrollView(
           padding: EdgeInsets.all(
             MediaQuery.sizeOf(context).width < 700 ? 12 : 60,
           ),
-          children: [
-            LearningPageHeading(
-              teacher: true,
-              title: paper.title,
-              subtitle:
-                  '${paper.isDraft ? 'Draft' : 'Published'} · ${paper.items.length} questions · Read-only preview',
-              objectiveLabel: 'Paper details',
-              objective:
-                  '${paper.subject?.name ?? 'Subject'} · ${paper.paperKind == 'EXAM' ? 'Exam' : 'Test'}',
-            ),
-            if (onReview != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.item),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: FilledButton.icon(
-                    onPressed: onReview,
-                    icon: const Icon(Icons.edit_note_rounded),
-                    label: Text(
-                      paper.isDraft ? 'Review & edit draft' : 'Review paper',
-                    ),
-                  ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LearningPageHeading(
+                teacher: true,
+                title: 'Tests & Exams',
+                subtitle:
+                    'Select a paper, edit the draft or preview either copy here.',
+                objectiveLabel: 'Learner',
+                objective: _student.name,
+              ),
+              LearningActivityStrip(
+                label: 'Paper library',
+                details: ['${_papers.length} saved papers'],
+                trailing: IconButton(
+                  tooltip: 'Refresh papers',
+                  onPressed: _isLoading ? null : _refresh,
+                  icon: const Icon(Icons.refresh_rounded),
                 ),
               ),
-            if (paper.sourceUnitText.isNotEmpty)
               SoftPanel(
-                child: ExpansionTile(
-                  title: const Text('Unit text'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.all(AppSpacing.item),
-                      child: SelectableText(paper.sourceUnitText),
+                    if (widget.students.length > 1) ...[
+                      DropdownButtonFormField<String>(
+                        key: ValueKey('paper-learner-${_student.id}'),
+                        initialValue: _student.id,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'Learner'),
+                        items: [
+                          for (final student in widget.students)
+                            DropdownMenuItem(
+                              value: student.id,
+                              child: Text(student.name),
+                            ),
+                        ],
+                        onChanged: _isLoading ? null : _changeLearner,
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final entry in const {
+                          '': 'All papers',
+                          'TEST': 'Tests',
+                          'EXAM': 'Exams',
+                        }.entries)
+                          ChoiceChip(
+                            label: Text(entry.value),
+                            selected: _kind == entry.key,
+                            onSelected: (_) =>
+                                _changeFilter(() => _kind = entry.key),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final entry in const {
+                          '': 'All statuses',
+                          'draft': 'Drafts',
+                          'published': 'Published',
+                        }.entries)
+                          ChoiceChip(
+                            label: Text(entry.value),
+                            selected: _status == entry.key,
+                            onSelected: (_) =>
+                                _changeFilter(() => _status = entry.key),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey('paper-subject-$_subjectId'),
+                      initialValue: subjects.containsKey(_subjectId)
+                          ? _subjectId
+                          : '',
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Subject'),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('All subjects'),
+                        ),
+                        for (final entry in subjects.entries)
+                          DropdownMenuItem(
+                            value: entry.key,
+                            child: Text(entry.value),
+                          ),
+                      ],
+                      onChanged: (value) => _changeFilter(() {
+                        _subjectId = value ?? '';
+                        _unitId = '';
+                      }),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey('paper-unit-$_unitId'),
+                      initialValue:
+                          _unitId == 'unassigned' || units.containsKey(_unitId)
+                          ? _unitId
+                          : '',
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Unit'),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('All units'),
+                        ),
+                        const DropdownMenuItem(
+                          value: 'unassigned',
+                          child: Text('Unit not assigned'),
+                        ),
+                        for (final unit in units.values)
+                          DropdownMenuItem(
+                            value: unit.id,
+                            child: Text(_unitLabel(unit)),
+                          ),
+                      ],
+                      onChanged: (value) =>
+                          _changeFilter(() => _unitId = value ?? ''),
+                    ),
+                    if (_unitError != null) Text(_unitError!),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey('paper-selection-$_paperId'),
+                      initialValue: paper?.id,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Select Test or Exam',
+                      ),
+                      hint: const Text('No matching papers'),
+                      items: [
+                        for (final p in filtered)
+                          DropdownMenuItem(
+                            value: p.id,
+                            child: Text(
+                              '${p.title} · ${p.unitLabel} · ${p.paperKind == 'EXAM' ? 'Exam' : 'Test'} · ${p.isDraft ? 'Draft' : 'Published'}${p.targetDate.isEmpty ? '' : ' · ${p.targetDate}'}',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: _isLoading
+                          ? null
+                          : (value) => _changeFilter(() {
+                              if (value != null && value != _paperId) {
+                                _paperId = value;
+                                _editorKey = GlobalKey();
+                              }
+                            }),
                     ),
                   ],
                 ),
               ),
-            for (final (index, item) in paper.items.indexed)
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpacing.item),
-                child: SoftPanel(
+              const SizedBox(height: AppSpacing.item),
+              if (_isLoading)
+                const Center(child: CircularProgressIndicator())
+              else if (_error != null)
+                SoftPanel(
+                  child: Column(
+                    children: [
+                      Text(_error!),
+                      TextButton(
+                        onPressed: _refresh,
+                        child: const Text('Retry'),
+                      ),
+                    ],
+                  ),
+                )
+              else if (paper == null)
+                SoftPanel(
+                  child: const Text(
+                    'No Tests or Exams match the selected learner, unit and filters.',
+                  ),
+                )
+              else ...[
+                SoftPanel(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Question ${index + 1} · ${item.itemType == 'FILL_GAP'
-                            ? 'Essay / Fill gap'
-                            : item.itemType == 'THEORY'
-                            ? 'Theory'
-                            : 'Objective'}',
-                        style: Theme.of(context).textTheme.titleSmall,
+                        paper.title,
+                        style: Theme.of(context).textTheme.titleLarge,
                       ),
-                      if (item.learningText.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        SoftPanel(
-                          colors: [LearningColors.cream(context)],
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Learn First',
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                              const SizedBox(height: 8),
-                              SelectableText(item.learningText),
-                            ],
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 10),
-                      QuestionPicture(
-                        dataUrl: item.imageDataUrl,
-                        description: item.imageDescription,
-                      ),
-                      SelectableText(item.prompt),
-                      for (final (optionIndex, option) in item.options.indexed)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: SelectableText(
-                            '${String.fromCharCode(65 + optionIndex)}) $option',
-                          ),
-                        ),
-                      if (item.minWordCount > 0)
-                        Text('Minimum ${item.minWordCount} words'),
-                      ExpansionTile(
-                        tilePadding: EdgeInsets.zero,
-                        title: const Text('Answer & marking notes'),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
                         children: [
-                          if (item.itemType == 'OBJECTIVE' &&
-                              item.correctIndex >= 0 &&
-                              item.correctIndex < item.options.length)
-                            SelectableText(
-                              'Correct answer: ${String.fromCharCode(65 + item.correctIndex)}) ${item.options[item.correctIndex]}',
+                          _InfoPill(label: paper.unitLabel),
+                          _InfoPill(
+                            label: paper.isDraft ? 'Draft' : 'Published',
+                          ),
+                          _InfoPill(label: '${paper.items.length} questions'),
+                          if (paper.subject != null)
+                            _InfoPill(label: paper.subject!.name),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          OutlinedButton.icon(
+                            key: ValueKey('preview-paper-${paper.id}'),
+                            onPressed: () => _showCopy('teacher'),
+                            icon: const Icon(Icons.visibility_outlined),
+                            label: const Text('View questions'),
+                          ),
+                          FilledButton.icon(
+                            key: ValueKey('manage-paper-${paper.id}'),
+                            onPressed: () =>
+                                _showCopy(paper.isDraft ? 'edit' : 'teacher'),
+                            icon: const Icon(Icons.edit_note_rounded),
+                            label: const Text('Review paper'),
+                          ),
+                          TextButton(
+                            onPressed: _isAssigning || _unitError != null
+                                ? null
+                                : () => _assignUnit(paper),
+                            child: Text(
+                              _isAssigning
+                                  ? 'Saving assignment...'
+                                  : 'Change unit assignment',
                             ),
-                          if (item.expectedAnswer.isNotEmpty)
-                            SelectableText(
-                              'Expected answer: ${item.expectedAnswer}',
-                            ),
-                          if (item.acceptedAnswers.isNotEmpty)
-                            SelectableText(
-                              'Accepted answers: ${item.acceptedAnswers.join('; ')}',
-                            ),
-                          if (item.explanation.isNotEmpty)
-                            SelectableText(item.explanation),
+                          ),
                         ],
                       ),
                     ],
                   ),
                 ),
-              ),
-          ],
+                const SizedBox(height: 16),
+                if (paper.subject case final subject?)
+                  StandalonePaperScreen(
+                    key: _editorKey,
+                    embedded: true,
+                    session: widget.session,
+                    students: [_student],
+                    subject: SubjectSummary(
+                      id: subject.id,
+                      name: subject.name,
+                      icon: subject.icon,
+                      color: subject.color,
+                    ),
+                    initialTargetDate:
+                        DateTime.tryParse(paper.targetDate) ?? DateTime.now(),
+                    initialSessionType: paper.sessionType,
+                    paperKind: paper.paperKind,
+                    initialPaperId: paper.id,
+                    onReturnToLibrary: _refresh,
+                    onPaperChanged: _paperChanged,
+                    onPaperRemoved: _paperRemoved,
+                    assignmentLabel: paper.unitLabel,
+                    questionsKey: _questionsKey,
+                    api: _api,
+                  )
+                else
+                  const SoftPanel(
+                    child: Text(
+                      'This paper’s subject is unavailable. Refresh to load its current details.',
+                    ),
+                  ),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -569,6 +759,11 @@ class StandalonePaperScreen extends StatefulWidget {
     required this.initialSessionType,
     required this.paperKind,
     this.initialPaperId,
+    this.embedded = false,
+    this.onPaperChanged,
+    this.onPaperRemoved,
+    this.assignmentLabel,
+    this.questionsKey,
     this.onReturnToLibrary,
     this.api,
   });
@@ -580,6 +775,11 @@ class StandalonePaperScreen extends StatefulWidget {
   final String initialSessionType;
   final String paperKind;
   final String? initialPaperId;
+  final bool embedded;
+  final ValueChanged<StandalonePaperDraft>? onPaperChanged;
+  final ValueChanged<String>? onPaperRemoved;
+  final String? assignmentLabel;
+  final GlobalKey? questionsKey;
   final VoidCallback? onReturnToLibrary;
   final FocusMissionApi? api;
 
@@ -634,6 +834,7 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
   String? _errorMessage;
   int _reviewIndex = 0;
   String _reviewTab = 'edit';
+  String _questionFilter = '';
   String? _savedReviewSignature;
   bool _confirmingClose = false;
 
@@ -647,35 +848,53 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
     'items': _itemEditors.map((editor) => editor.toItem().toJson()).toList(),
   });
 
-  Future<void> _requestLibraryClose() async {
-    if (_confirmingClose || _isSaving || _isPublishing || _isImporting) return;
-    // WHY: Changing preview tabs never discards controllers. Leaving a saved
-    // paper with edits requires an explicit choice, just like mission review.
-    if (_savedReviewSignature != null &&
-        _savedReviewSignature != _reviewSignature) {
-      _confirmingClose = true;
-      final discard = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) => AlertDialog(
-          title: const Text('Leave draft review?'),
-          content: const Text('Your changes have not been saved.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Keep editing'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Discard changes'),
-            ),
-          ],
-        ),
-      );
-      _confirmingClose = false;
-      if (discard != true || !mounted) return;
+  void _showLibraryCopy(String tab) => setState(() => _reviewTab = tab);
+
+  Future<bool> _allowLibraryChange() async {
+    if (_confirmingClose ||
+        _isLoading ||
+        _isRefreshingSession ||
+        _isResettingSession ||
+        _isReinstating ||
+        _isScoringSession ||
+        _isSaving ||
+        _isPublishing ||
+        _isImporting ||
+        _isDeleting) {
+      return false;
     }
-    if (mounted) widget.onReturnToLibrary?.call();
+    // WHY: Copy switches share controllers. Only leaving the record can discard unsaved edits.
+    if (_savedReviewSignature == null ||
+        _savedReviewSignature == _reviewSignature) {
+      return true;
+    }
+    _confirmingClose = true;
+    final discard = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('Leave draft review?'),
+        content: const Text('Your changes have not been saved.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep editing'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Discard changes'),
+          ),
+        ],
+      ),
+    );
+    _confirmingClose = false;
+    return discard == true && mounted;
+  }
+
+  Future<void> _requestLibraryClose() async {
+    if (await _allowLibraryChange() && mounted) {
+      widget.onReturnToLibrary?.call();
+    }
   }
 
   List<StudentSummary> get _selectedStudents => widget.students;
@@ -833,16 +1052,17 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
     }
     _itemEditors
       ..clear()
-      ..addAll(
-        paper.items.isEmpty
-            ? <_StandalonePaperItemController>[
-                _StandalonePaperItemController.empty('OBJECTIVE'),
-              ]
-            : paper.items.map(_StandalonePaperItemController.fromItem),
-      );
-    _reviewIndex = _reviewIndex.clamp(0, _itemEditors.length - 1);
+      ..addAll(paper.items.map(_StandalonePaperItemController.fromItem));
+    _reviewIndex = _itemEditors.isEmpty
+        ? 0
+        : _reviewIndex.clamp(0, _itemEditors.length - 1);
     _reviewTab = paper.isDraft ? 'edit' : 'teacher';
     _savedReviewSignature = _reviewSignature;
+    if (widget.onPaperChanged != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onPaperChanged!(paper);
+      });
+    }
     _syncTheoryReviewControllers();
     if (_isBulkMode) {
       _latestSession = null;
@@ -1366,9 +1586,10 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
         return;
       }
 
+      final removedPaperId = _activePaperId;
       await _api.deleteStandalonePaper(
         token: widget.session.token,
-        paperId: _activePaperId,
+        paperId: removedPaperId,
       );
 
       if (!mounted) {
@@ -1385,6 +1606,7 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('$_paperLabel draft deleted.')));
+      widget.onPaperRemoved?.call(removedPaperId);
     } catch (error) {
       if (!mounted) {
         return;
@@ -2045,28 +2267,37 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
           runSpacing: 8,
           children: [
             for (final entry in const {
+              '': 'All Questions',
               'OBJECTIVE': 'Multiple choice',
-              'THEORY': 'Theory & essay',
-              'FILL_GAP': 'Fill the gap',
+              'WRITTEN': 'Essay / Written',
             }.entries)
-              if (_itemEditors.any((editor) => editor.itemType == entry.key))
-                ChoiceChip(
-                  key: ValueKey('review-type-${entry.key}'),
-                  label: Text(entry.value),
-                  selected: _itemEditors[_reviewIndex].itemType == entry.key,
-                  // WHY: Navigate existing controllers without converting the
-                  // paper's questions or discarding unsaved teacher edits.
-                  onSelected: (_) => setState(
-                    () => _reviewIndex = _itemEditors.indexWhere(
-                      (editor) => editor.itemType == entry.key,
-                    ),
-                  ),
-                ),
+              ChoiceChip(
+                key: ValueKey('review-type-${entry.key}'),
+                label: Text(entry.value),
+                selected: _questionFilter == entry.key,
+                // WHY: Navigate existing controllers without converting the
+                // paper's questions or discarding unsaved teacher edits.
+                onSelected: (_) => setState(() {
+                  _questionFilter = entry.key;
+                  final first = _itemEditors.indexWhere(
+                    (editor) => _matchesQuestionFilter(editor),
+                  );
+                  if (first >= 0 &&
+                      (_itemEditors.isEmpty ||
+                          !_matchesQuestionFilter(
+                            _itemEditors[_reviewIndex],
+                          ))) {
+                    _reviewIndex = first;
+                  }
+                }),
+              ),
           ],
         ),
         const SizedBox(height: 16),
         Text(
-          'Question ${_reviewIndex + 1} of ${_itemEditors.length}',
+          _itemEditors.isEmpty
+              ? 'No questions saved in this paper'
+              : 'Question ${_reviewIndex + 1} of ${_itemEditors.length}',
           style: Theme.of(context).textTheme.titleMedium,
         ),
         const SizedBox(height: 10),
@@ -2075,30 +2306,14 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
           runSpacing: 8,
           children: [
             for (final (index, editor) in _itemEditors.indexed)
-              ChoiceChip(
-                key: ValueKey('review-question-$index'),
-                label: Text('${index + 1}'),
-                selected: index == _reviewIndex,
-                tooltip: 'Question ${index + 1} · ${editor.itemType}',
-                onSelected: (_) => setState(() => _reviewIndex = index),
-              ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final entry in const {
-              'edit': 'Edit draft',
-              'teacher': 'Teacher preview',
-              'student': 'Student preview',
-            }.entries)
-              ChoiceChip(
-                label: Text(entry.value),
-                selected: _reviewTab == entry.key,
-                onSelected: (_) => setState(() => _reviewTab = entry.key),
-              ),
+              if (_matchesQuestionFilter(editor))
+                ChoiceChip(
+                  key: ValueKey('review-question-$index'),
+                  label: Text('${index + 1}'),
+                  selected: index == _reviewIndex,
+                  tooltip: 'Question ${index + 1} · ${editor.itemType}',
+                  onSelected: (_) => setState(() => _reviewIndex = index),
+                ),
           ],
         ),
         const SizedBox(height: 12),
@@ -2119,15 +2334,40 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
                 onPressed: _isPublishing ? null : _unpublishDraft,
                 child: Text('Unpublish $_paperLabel to edit'),
               ),
-            TextButton(
-              onPressed: _requestLibraryClose,
-              child: const Text('Back to papers'),
-            ),
+            if (!widget.embedded)
+              TextButton(
+                onPressed: _requestLibraryClose,
+                child: const Text('Back to papers'),
+              ),
           ],
         ),
       ],
     );
   }
+
+  bool _matchesQuestionFilter(_StandalonePaperItemController editor) =>
+      _questionFilter.isEmpty ||
+      (_questionFilter == 'WRITTEN'
+          ? editor.itemType != 'OBJECTIVE'
+          : editor.itemType == 'OBJECTIVE');
+
+  Widget _buildCopyControls() => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final entry in const {
+        'edit': 'Edit draft',
+        'teacher': 'Teacher copy',
+        'student': 'Student copy',
+      }.entries)
+        ChoiceChip(
+          key: ValueKey('paper-copy-${entry.key}'),
+          label: Text(entry.value),
+          selected: _reviewTab == entry.key,
+          onSelected: (_) => setState(() => _reviewTab = entry.key),
+        ),
+    ],
+  );
 
   Widget _buildLiveQuestionPreview(
     BuildContext context, {
@@ -2135,6 +2375,9 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
   }) {
     // WHY: Preview the current controllers, including unsaved edits, without
     // starting a student sitting or exposing teacher answer keys in student view.
+    if (_itemEditors.isEmpty) {
+      return const Text('No questions saved in this paper.');
+    }
     final item = _itemEditors[_reviewIndex].toItem();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2152,7 +2395,8 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
                 : item.itemType == 'THEORY'
                 ? 'Written answer'
                 : 'Fill the gap',
-            teacher ? 'Teacher preview' : 'Student preview',
+            teacher ? 'Teacher copy' : 'Student copy',
+            ?widget.assignmentLabel,
           ],
         ),
         if (item.learningText.isNotEmpty) ...[
@@ -2181,8 +2425,7 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
           style: Theme.of(context).textTheme.titleLarge,
         ),
         const SizedBox(height: 12),
-        if (item.itemType == 'OBJECTIVE' ||
-            (item.itemType == 'FILL_GAP' && item.options.length == 4))
+        if (item.options.isNotEmpty)
           for (final (index, option) in item.options.indexed)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -2280,7 +2523,11 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
             ),
           ),
           const SizedBox(height: AppSpacing.item),
-          if (widget.onReturnToLibrary != null && _reviewTab != 'edit')
+          if (!_itemEditors.any(_matchesQuestionFilter))
+            const Text('No questions match this question type.'),
+          if (widget.onReturnToLibrary != null &&
+              _reviewTab != 'edit' &&
+              _itemEditors.any(_matchesQuestionFilter))
             _buildLiveQuestionPreview(
               context,
               teacher: _reviewTab == 'teacher',
@@ -2291,7 +2538,8 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
             Text(
               'Unpublish this paper before editing its questions. Picture updates are still available.',
             ),
-          if (widget.onReturnToLibrary == null || _reviewTab == 'edit')
+          if ((widget.onReturnToLibrary == null || _reviewTab == 'edit') &&
+              _itemEditors.any(_matchesQuestionFilter))
             ..._itemEditors
                 .asMap()
                 .entries
@@ -2385,16 +2633,22 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         navigation,
-        if (paperSetup != null) ...[const SizedBox(height: 16), paperSetup],
+        if (paperSetup != null && _reviewTab == 'edit') ...[
+          const SizedBox(height: 16),
+          paperSetup,
+        ],
       ],
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SoftPanel(
+          key: widget.questionsKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              _buildCopyControls(),
+              const SizedBox(height: 12),
               Text(
                 isPublished ? 'Review paper' : 'Review Draft',
                 style: Theme.of(context).textTheme.headlineSmall,
@@ -2418,7 +2672,7 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
                     navigation,
                     const SizedBox(height: 16),
                     questions,
-                    if (paperSetup != null) ...[
+                    if (paperSetup != null && _reviewTab == 'edit') ...[
                       const SizedBox(height: 16),
                       paperSetup,
                     ],
@@ -2431,16 +2685,37 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: widget.onReturnToLibrary == null,
-    onPopInvokedWithResult: (didPop, _) {
-      if (!didPop && widget.onReturnToLibrary != null) _requestLibraryClose();
-    },
-    child: LearningWorkspace(child: Builder(builder: _buildWorkspace)),
-  );
+  Widget build(BuildContext context) => widget.embedded
+      ? _buildWorkspace(context)
+      : PopScope(
+          canPop: widget.onReturnToLibrary == null,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && widget.onReturnToLibrary != null) {
+              _requestLibraryClose();
+            }
+          },
+          child: LearningWorkspace(child: Builder(builder: _buildWorkspace)),
+        );
 
   Widget _buildWorkspace(BuildContext context) {
     if (widget.onReturnToLibrary != null && _savedReviewSignature == null) {
+      if (widget.embedded) {
+        return SoftPanel(
+          child: _isLoading
+              ? const Center(child: CircularProgressIndicator())
+              : Column(
+                  children: [
+                    Text(
+                      _errorMessage ?? 'The saved paper could not be opened.',
+                    ),
+                    TextButton(
+                      onPressed: _loadPapers,
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+        );
+      }
       return FocusScaffold(
         onBack: _requestLibraryClose,
         child: Center(
@@ -2614,6 +2889,144 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
       ),
     );
 
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!widget.embedded) ...[
+          LearningPageHeading(
+            teacher: true,
+            title: '$_paperLabel builder',
+            subtitle: 'Create, review and publish your $_paperLabel questions.',
+            objectiveLabel: 'Learner',
+            objective: _targetStudentLabel,
+          ),
+          LearningActivityStrip(
+            label: _paperLabel,
+            details: [
+              widget.subject.name,
+              ?_sharedYearGroup,
+              _sessionTypeLabel(_sessionType),
+              _targetDateKey,
+            ],
+          ),
+        ],
+        if (_errorMessage != null && _errorMessage!.trim().isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.item),
+            child: SoftPanel(
+              colors: const [Color(0xFFFFF7F2), Color(0xFFFFECE1)],
+              child: Text(_errorMessage!),
+            ),
+          ),
+        if (widget.onReturnToLibrary != null && !_isLoading) ...[
+          _buildPaperItems(
+            context,
+            isPublished: isPublished,
+            paperSetup: paperSetup,
+          ),
+          const SizedBox(height: AppSpacing.section),
+        ],
+        if (_isBulkMode) ...[
+          const SizedBox(height: AppSpacing.compact),
+          Text(
+            'Targets: ${_selectedStudents.map((student) => student.name).join(', ')}',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: LearningColors.canvasMuted(context),
+            ),
+          ),
+        ],
+        const SizedBox(height: AppSpacing.section),
+        if (!_isBulkMode && widget.onReturnToLibrary == null) ...[
+          _DraftListPanel(
+            title: 'Saved $_paperLabel papers',
+            isLoading: _isLoading,
+            papers: _papers,
+            activePaperId: _activePaperId,
+            emptyMessage:
+                'No standalone $_paperLabel drafts yet. Populate one from PDF or build it manually below.',
+            onOpenPaper: _applyPaper,
+            onCreateNew: () =>
+                setState(() => _resetDraft(keepTargetDate: true)),
+          ),
+          const SizedBox(height: AppSpacing.section),
+        ],
+        _ActionPanel(
+          paperLabel: _paperLabel,
+          isSaving: _isSaving,
+          isDeleting: _isDeleting,
+          isImporting: _isImporting,
+          pendingImportKind: _pendingImportKind ?? '',
+          isPublishing: _isPublishing,
+          hasSavedDraft: _hasSavedDraft,
+          isPublished: isPublished,
+          onPopulateObjective: () => _pickAndPopulateDraftForKind('OBJECTIVE'),
+          onPopulateTheory: () => _pickAndPopulateDraftForKind('THEORY'),
+          onPopulateEssay: () => _pickAndPopulateDraftForKind('ESSAY'),
+          showSave: widget.onReturnToLibrary == null,
+          onSave: _saveDraft,
+          onPublish: _publishDraft,
+          onUnpublish: _unpublishDraft,
+          onDelete: _deleteDraft,
+          onDownloadTeacher: () => _downloadCopy(includeAnswers: true),
+          onDownloadStudent: () => _downloadCopy(includeAnswers: false),
+        ),
+        const SizedBox(height: AppSpacing.section),
+        if (!_isBulkMode && _activePaperId.trim().isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.section),
+            child: _StandaloneSessionPanel(
+              paperLabel: _paperLabel,
+              sessionTypeLabel: _sessionTypeLabel(_sessionType),
+              isPublished: isPublished,
+              isRefreshing: _isRefreshingSession,
+              isResetting: _isResettingSession,
+              isSavingReview: _isScoringSession,
+              session: latestSession,
+              itemEditors: _itemEditors,
+              reviewControllers: _theoryReviewControllers,
+              onRefresh: _refreshLatestSession,
+              onReset: _resetLatestSession,
+              onReinstate: isBusy || !isPublished ? null : _reinstatePaper,
+              onSaveReview: _scoreLatestSession,
+            ),
+          ),
+        if (_importReadiness != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.section),
+            child: _ImportReadinessCard(
+              readiness: _importReadiness!,
+              hasPrefilledPaper: _uploadedDraft?.prefilledPaper != null,
+            ),
+          ),
+        if (widget.onReturnToLibrary == null) paperSetup,
+        const SizedBox(height: AppSpacing.section),
+        if (widget.onReturnToLibrary == null)
+          _buildPaperItems(context, isPublished: isPublished),
+        if (isBusy) ...[
+          const SizedBox(height: AppSpacing.section),
+          Center(
+            child: Text(
+              _isImporting
+                  ? 'Populating $_paperLabel draft...'
+                  : _isSaving
+                  ? 'Saving $_paperLabel draft...'
+                  : _isPublishing
+                  ? '${isPublished ? 'Unpublishing' : 'Publishing'} $_paperLabel...'
+                  : _isRefreshingSession
+                  ? 'Refreshing student session...'
+                  : _isResettingSession
+                  ? 'Resetting student session...'
+                  : _isScoringSession
+                  ? 'Saving theory review...'
+                  : _isDeleting
+                  ? 'Deleting $_paperLabel draft...'
+                  : 'Loading $_paperLabel drafts...',
+            ),
+          ),
+        ],
+      ],
+    );
+    if (widget.embedded) return content;
     return FocusScaffold(
       onBack: widget.onReturnToLibrary == null
           ? () => Navigator.of(context).pop()
@@ -2623,145 +3036,7 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
           padding: EdgeInsets.all(
             MediaQuery.sizeOf(context).width < 700 ? 12 : 60,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              LearningPageHeading(
-                teacher: true,
-                title: '$_paperLabel builder',
-                subtitle:
-                    'Create, review and publish your $_paperLabel questions.',
-                objectiveLabel: 'Learner',
-                objective: _targetStudentLabel,
-              ),
-              LearningActivityStrip(
-                label: _paperLabel,
-                details: [
-                  widget.subject.name,
-                  ?_sharedYearGroup,
-                  _sessionTypeLabel(_sessionType),
-                  _targetDateKey,
-                ],
-              ),
-              if (_errorMessage != null && _errorMessage!.trim().isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.item),
-                  child: SoftPanel(
-                    colors: const [Color(0xFFFFF7F2), Color(0xFFFFECE1)],
-                    child: Text(_errorMessage!),
-                  ),
-                ),
-              if (widget.onReturnToLibrary != null && !_isLoading) ...[
-                _buildPaperItems(
-                  context,
-                  isPublished: isPublished,
-                  paperSetup: paperSetup,
-                ),
-                const SizedBox(height: AppSpacing.section),
-              ],
-              if (_isBulkMode) ...[
-                const SizedBox(height: AppSpacing.compact),
-                Text(
-                  'Targets: ${_selectedStudents.map((student) => student.name).join(', ')}',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: LearningColors.canvasMuted(context),
-                  ),
-                ),
-              ],
-              const SizedBox(height: AppSpacing.section),
-              if (!_isBulkMode && widget.onReturnToLibrary == null) ...[
-                _DraftListPanel(
-                  title: 'Saved $_paperLabel papers',
-                  isLoading: _isLoading,
-                  papers: _papers,
-                  activePaperId: _activePaperId,
-                  emptyMessage:
-                      'No standalone $_paperLabel drafts yet. Populate one from PDF or build it manually below.',
-                  onOpenPaper: _applyPaper,
-                  onCreateNew: () =>
-                      setState(() => _resetDraft(keepTargetDate: true)),
-                ),
-                const SizedBox(height: AppSpacing.section),
-              ],
-              _ActionPanel(
-                paperLabel: _paperLabel,
-                isSaving: _isSaving,
-                isDeleting: _isDeleting,
-                isImporting: _isImporting,
-                pendingImportKind: _pendingImportKind ?? '',
-                isPublishing: _isPublishing,
-                hasSavedDraft: _hasSavedDraft,
-                isPublished: isPublished,
-                onPopulateObjective: () =>
-                    _pickAndPopulateDraftForKind('OBJECTIVE'),
-                onPopulateTheory: () => _pickAndPopulateDraftForKind('THEORY'),
-                onPopulateEssay: () => _pickAndPopulateDraftForKind('ESSAY'),
-                showSave: widget.onReturnToLibrary == null,
-                onSave: _saveDraft,
-                onPublish: _publishDraft,
-                onUnpublish: _unpublishDraft,
-                onDelete: _deleteDraft,
-                onDownloadTeacher: () => _downloadCopy(includeAnswers: true),
-                onDownloadStudent: () => _downloadCopy(includeAnswers: false),
-              ),
-              const SizedBox(height: AppSpacing.section),
-              if (!_isBulkMode && _activePaperId.trim().isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.section),
-                  child: _StandaloneSessionPanel(
-                    paperLabel: _paperLabel,
-                    sessionTypeLabel: _sessionTypeLabel(_sessionType),
-                    isPublished: isPublished,
-                    isRefreshing: _isRefreshingSession,
-                    isResetting: _isResettingSession,
-                    isSavingReview: _isScoringSession,
-                    session: latestSession,
-                    itemEditors: _itemEditors,
-                    reviewControllers: _theoryReviewControllers,
-                    onRefresh: _refreshLatestSession,
-                    onReset: _resetLatestSession,
-                    onReinstate: isBusy || !isPublished
-                        ? null
-                        : _reinstatePaper,
-                    onSaveReview: _scoreLatestSession,
-                  ),
-                ),
-              if (_importReadiness != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.section),
-                  child: _ImportReadinessCard(
-                    readiness: _importReadiness!,
-                    hasPrefilledPaper: _uploadedDraft?.prefilledPaper != null,
-                  ),
-                ),
-              if (widget.onReturnToLibrary == null) paperSetup,
-              const SizedBox(height: AppSpacing.section),
-              if (widget.onReturnToLibrary == null)
-                _buildPaperItems(context, isPublished: isPublished),
-              if (isBusy) ...[
-                const SizedBox(height: AppSpacing.section),
-                Center(
-                  child: Text(
-                    _isImporting
-                        ? 'Populating $_paperLabel draft...'
-                        : _isSaving
-                        ? 'Saving $_paperLabel draft...'
-                        : _isPublishing
-                        ? '${isPublished ? 'Unpublishing' : 'Publishing'} $_paperLabel...'
-                        : _isRefreshingSession
-                        ? 'Refreshing student session...'
-                        : _isResettingSession
-                        ? 'Resetting student session...'
-                        : _isScoringSession
-                        ? 'Saving theory review...'
-                        : _isDeleting
-                        ? 'Deleting $_paperLabel draft...'
-                        : 'Loading $_paperLabel drafts...',
-                  ),
-                ),
-              ],
-            ],
-          ),
+          child: content,
         ),
       ),
     );

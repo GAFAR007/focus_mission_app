@@ -598,6 +598,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                   builder: (_) => StandalonePaperLibraryScreen(
                     session: _session,
                     student: workspace.selectedStudent,
+                    students: workspace.students,
                     api: _api,
                   ),
                 ),

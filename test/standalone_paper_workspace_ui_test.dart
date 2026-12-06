@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:focus_mission_app/core/utils/focus_mission_api.dart';
 import 'package:focus_mission_app/features/student/presentation/standalone_paper_play_screen.dart';
 import 'package:focus_mission_app/features/teacher/models/standalone_paper_models.dart';
@@ -83,6 +84,13 @@ Map<String, dynamic> _paper(String kind) => {
 };
 
 class _PaperApi extends FocusMissionApi {
+  @override
+  Future<List<ReportUnitOption>> fetchStandalonePaperUnits({
+    required String token,
+    required String studentId,
+    required String subjectId,
+  }) async => const [];
+
   _PaperApi(
     this.kind, {
     this.essayChoices = false,
@@ -279,7 +287,10 @@ void main() {
     });
   }
 
-  setUp(() => WidgetController.hitTestWarningShouldBeFatal = true);
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    WidgetController.hitTestWarningShouldBeFatal = true;
+  });
   setUpAll(() async {
     final font = FontLoader('Inter');
     for (final weight in [400, 600, 700, 800, 900]) {
@@ -525,7 +536,7 @@ void main() {
         );
         await tester.tap(find.byKey(const ValueKey('manage-paper-EXAM')));
         await tester.pumpAndSettle();
-        expect(find.text('Exam builder'), findsOneWidget);
+        expect(find.byType(StandalonePaperLibraryScreen), findsOneWidget);
         await _capture(
           tester,
           'editor-${size.width.toInt()}-${brightness.name}',
@@ -550,7 +561,7 @@ void main() {
           tester,
           'editor-question-${size.width.toInt()}-${brightness.name}',
         );
-        for (final mode in ['Teacher preview', 'Student preview']) {
+        for (final mode in ['Teacher copy', 'Student copy']) {
           await _tap(tester, mode);
           await tester.ensureVisible(find.widgetWithText(ChoiceChip, mode));
           await tester.pumpAndSettle();
@@ -560,13 +571,11 @@ void main() {
           );
           expect(tester.takeException(), isNull);
         }
-        await tester.tap(find.byTooltip('Back'));
-        await tester.pumpAndSettle();
-        await tester.scrollUntilVisible(
-          find.byKey(const ValueKey('preview-paper-EXAM')).hitTestable(),
-          200,
-          scrollable: find.byType(Scrollable).first,
+
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('preview-paper-EXAM')),
         );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('preview-paper-EXAM')));
         await tester.pumpAndSettle();
         await _capture(
@@ -578,7 +587,7 @@ void main() {
           200,
           scrollable: find.byType(Scrollable).first,
         );
-        await _tap(tester, 'Answer & marking notes');
+
         expect(find.text('Correct answer: A) Order from home'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());

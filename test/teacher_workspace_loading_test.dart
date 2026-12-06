@@ -19,6 +19,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:focus_mission_app/core/theme/app_theme.dart';
 import 'package:focus_mission_app/core/utils/focus_mission_api.dart';
 import 'package:focus_mission_app/features/teacher/presentation/teacher_session_screen.dart';
@@ -566,6 +567,7 @@ Future<void> _revealRosterControl(WidgetTester tester, Finder target) async {
 }
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   for (final width in [320.0, 1440.0]) {
     testWidgets(
       'marked download requires unit and half-term and resets term for a new year at $width',
@@ -2170,16 +2172,16 @@ void main() {
       find.byType(StandalonePaperLibraryScreen),
     );
     expect(library.student.id, 'student-b');
-    // WHY: The shared heading shows the selected learner in its own card.
+    // WHY: Both the heading and the learner selector retain the selected learner.
     expect(
       find.descendant(
         of: find.byType(StandalonePaperLibraryScreen),
         matching: find.text('Student Beta'),
       ),
-      findsOneWidget,
+      findsNWidgets(2),
     );
     expect(
-      find.text('Review drafts and published questions.'),
+      find.text('Select a paper, edit the draft or preview either copy here.'),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
