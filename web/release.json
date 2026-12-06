@@ -1,6 +1,28 @@
 {
-  "version": "2.20.2",
+  "version": "2.21.0",
   "releases": [
+    {
+      "version": "2.21.0",
+      "previousVersion": "2.20.2",
+      "releasedAt": "2026-12-06T03:07:17.483Z",
+      "title": "Review and edit papers in the library",
+      "changes": {
+        "new": [
+          "Review Test and Exam drafts directly in the paper library, with numbered questions and separate teacher and student previews."
+        ],
+        "improved": [
+          "Preview your current edits before saving, and return to your selected library filters."
+        ],
+        "fixed": [
+          "Unsaved changes are protected when leaving review, and publishing requires saving the reviewed draft first.",
+          "Published question text stays protected while the existing picture-update controls remain available."
+        ]
+      },
+      "source": {
+        "frontend": "c62e4d7f808e0e7465dfbb56f84b693a41fa53b2",
+        "backend": "de808f684c88ebcfc343839ecca805953537fa7a"
+      }
+    },
     {
       "version": "2.20.2",
       "previousVersion": "2.20.1",
