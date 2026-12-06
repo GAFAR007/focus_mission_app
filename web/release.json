@@ -1,6 +1,25 @@
 {
-  "version": "2.24.1",
+  "version": "2.25.0",
   "releases": [
+    {
+      "version": "2.25.0",
+      "previousVersion": "2.24.1",
+      "releasedAt": "2026-12-06T06:13:50.980Z",
+      "title": "Reuse subject Test and Exam drafts",
+      "changes": {
+        "new": [
+          "Browse available Test and Exam variations by subject and unit number, then add a separate draft for another learner studying that subject."
+        ],
+        "improved": [
+          "Unit filters and saved paper choices are ordered by unit number."
+        ],
+        "fixed": []
+      },
+      "source": {
+        "frontend": "f6ef8c231003fdfa9daa1a17f7c461a686c6a27d",
+        "backend": "372b1703598e7f4123d002f437d105552df7c828"
+      }
+    },
     {
       "version": "2.24.1",
       "previousVersion": "2.24.0",
