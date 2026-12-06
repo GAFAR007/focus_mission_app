@@ -218,9 +218,10 @@ class LearningPageHeading extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.objective,
+    this.objectiveLabel = 'Learning objective',
     this.teacher = false,
   });
-  final String title, subtitle, objective;
+  final String title, subtitle, objective, objectiveLabel;
   final bool teacher;
   @override
   Widget build(BuildContext context) {
@@ -277,7 +278,9 @@ class LearningPageHeading extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Learning objective',
+                  // WHY: Tests and exams show paper details here without
+                  // inventing a learning objective that was never authored.
+                  objectiveLabel,
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,

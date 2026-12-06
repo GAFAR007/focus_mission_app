@@ -20,6 +20,7 @@ import 'package:flutter/services.dart';
 
 import '../../../core/constants/app_palette.dart';
 import '../../../core/constants/app_spacing.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/focus_mission_api.dart';
 import '../../../shared/models/focus_mission_models.dart';
 import '../../../shared/widgets/focus_scaffold.dart';
@@ -677,7 +678,12 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      LearningWorkspace(child: Builder(builder: _buildWorkspace));
+
+  Widget _buildWorkspace(BuildContext context) {
+    // WHY: Reuse the mission design while retaining this player's separate
+    // timer, autosave, focus monitoring and server-owned sitting lifecycle.
     return PopScope(
       canPop: !_isSessionActive,
       onPopInvokedWithResult: (didPop, _) {
@@ -687,6 +693,11 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
         _handleBackNavigation();
       },
       child: FocusScaffold(
+        onBack: () async {
+          if (await _handleBackNavigation() && context.mounted) {
+            Navigator.of(context).pop();
+          }
+        },
         child: _isLoading
             ? const Center(child: CircularProgressIndicator())
             : _awaitingBeginConsent &&
@@ -772,418 +783,438 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
       );
     }
 
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.screen),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                IconButton(
-                  onPressed: () => _handleBackNavigation(),
-                  icon: const Icon(Icons.arrow_back_ios_new_rounded),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        paper.title,
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${paper.subject?.name ?? 'Subject'} · ${_paperKindLabel(paper)} · Question ${_currentIndex + 1} of ${paper.items.length}',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: AppPalette.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.item),
-            SoftPanel(
-              colors: paper.isExam
-                  ? const [Color(0xFFFFFBF3), Color(0xFFFFF0D8)]
-                  : const [Color(0xFFF4FBFF), Color(0xFFE8F6FF)],
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-                      _StandalonePaperPill(label: _paperKindLabel(paper)),
-                      _StandalonePaperPill(
-                        label: _sessionTypeLabel(paper.sessionType),
-                      ),
-                      ValueListenableBuilder<DateTime>(
-                        valueListenable: _clockTick,
-                        builder: (context, value, child) => _StandalonePaperPill(
-                          label: _secondsRemaining == null
-                              ? 'No timer'
-                              : 'Time left ${_formatCountdown(_secondsRemaining!)}',
-                        ),
-                      ),
-                      _StandalonePaperPill(
-                        label:
-                            'Answered ${session.answeredCount}/${session.totalItems}',
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  LinearProgressIndicator(
-                    value: _progressValue,
-                    minHeight: 10,
-                    borderRadius: BorderRadius.circular(999),
-                    backgroundColor: Colors.white.withValues(alpha: 0.72),
-                  ),
-                  if (_sessionMessage.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: paper.isExam
-                            ? const Color(0xFFFFF4E1)
-                            : const Color(0xFFEAF3FF),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Text(_sessionMessage),
-                    ),
-                  ],
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1512),
+        child: SingleChildScrollView(
+          padding: EdgeInsets.all(
+            MediaQuery.sizeOf(context).width < 700 ? 12 : 60,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              LearningPageHeading(
+                title: paper.title,
+                subtitle:
+                    'Take one question at a time. Your answers save as you go.',
+                objectiveLabel: 'Paper details',
+                objective:
+                    '${paper.subject?.name ?? 'Subject'} · ${_paperKindLabel(paper)}',
+              ),
+              LearningActivityStrip(
+                label: _paperKindLabel(paper),
+                details: [
+                  paper.subject?.name ?? 'Subject',
+                  _sessionTypeLabel(paper.sessionType),
+                  'Question ${_currentIndex + 1} of ${paper.items.length}',
                 ],
               ),
-            ),
-            const SizedBox(height: AppSpacing.item),
-            if (paper.sourceUnitText.trim().isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.item),
-                child: SoftPanel(
-                  colors: const [Color(0xFFFFFFFF), Color(0xFFF5F9FF)],
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Unit text',
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: () =>
-                                setState(() => _showUnitText = !_showUnitText),
-                            child: Text(
-                              _showUnitText ? 'Hide text' : 'Show text',
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (_showUnitText) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          paper.sourceUnitText,
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            SoftPanel(
-              colors: const [Color(0xFFFFFFFF), Color(0xFFF6FAFF)],
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Question ${_currentIndex + 1}',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 10),
-                  QuestionPicture(
-                    dataUrl: item.imageDataUrl,
-                    description: item.imageDescription,
-                  ),
-                  if (item.learningText.trim().isNotEmpty) ...[
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEAF7FF),
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: Text(
-                        item.learningText,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  Text(
-                    item.prompt,
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  const SizedBox(height: AppSpacing.item),
-                  if (item.itemType.trim().toUpperCase() == 'OBJECTIVE')
-                    _ObjectiveAnswerFeedback(response: response),
-                  if (item.itemType.trim().toUpperCase() == 'OBJECTIVE')
-                    ...item.options.asMap().entries.map((entry) {
-                      final optionIndex = entry.key;
-                      final selected =
-                          response?.selectedOptionIndex == optionIndex;
-                      final feedbackColor = response?.isCorrect == true
-                          ? const Color(0xFF176B3A)
-                          : response?.isCorrect == false
-                          ? const Color(0xFFB3261E)
-                          : AppPalette.primaryBlue;
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(20),
-                          onTap: () =>
-                              _saveObjectiveAnswer(_currentIndex, optionIndex),
-                          child: Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: selected
-                                  ? feedbackColor.withValues(alpha: 0.10)
-                                  : Colors.white.withValues(alpha: 0.92),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: selected
-                                    ? feedbackColor
-                                    : const Color(0xFFDCE7F8),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 34,
-                                  height: 34,
-                                  decoration: BoxDecoration(
-                                    color: selected
-                                        ? feedbackColor
-                                        : const Color(0xFFEAF2FF),
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: Center(
-                                    child: Text(
-                                      String.fromCharCode(65 + optionIndex),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleSmall
-                                          ?.copyWith(
-                                            color: selected
-                                                ? Colors.white
-                                                : AppPalette.navy,
-                                          ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    entry.value,
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodyLarge,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    })
-                  else ...[
-                    if (item.itemType.trim().toUpperCase() == 'THEORY') ...[
-                      const Text('Your teacher will mark this answer.'),
-                      const SizedBox(height: 12),
-                    ],
-                    TextFormField(
-                      controller: _textControllers.putIfAbsent(
-                        _currentIndex,
-                        () => TextEditingController(
-                          text: response?.textAnswer ?? '',
-                        ),
-                      ),
-                      minLines: item.itemType.trim().toUpperCase() == 'THEORY'
-                          ? 8
-                          : 3,
-                      maxLines: item.itemType.trim().toUpperCase() == 'THEORY'
-                          ? 12
-                          : 4,
-                      decoration: InputDecoration(
-                        labelText:
-                            item.itemType.trim().toUpperCase() == 'THEORY'
-                            ? 'Write your answer'
-                            : 'Fill the gap answer',
-                      ),
-                      onChanged: (_) => _scheduleTextAutosave(_currentIndex),
-                    ),
-                    const SizedBox(height: 10),
+              SoftPanel(
+                colors: paper.isExam
+                    ? const [Color(0xFFFFFBF3), Color(0xFFFFF0D8)]
+                    : const [Color(0xFFF4FBFF), Color(0xFFE8F6FF)],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Wrap(
                       spacing: 10,
                       runSpacing: 10,
                       children: [
+                        ValueListenableBuilder<DateTime>(
+                          valueListenable: _clockTick,
+                          builder: (context, value, child) => _StandalonePaperPill(
+                            label: _secondsRemaining == null
+                                ? 'No timer'
+                                : 'Time left ${_formatCountdown(_secondsRemaining!)}',
+                          ),
+                        ),
                         _StandalonePaperPill(
                           label:
-                              'Words ${(_textControllers[_currentIndex]?.text.trim().isEmpty ?? true) ? 0 : _textControllers[_currentIndex]!.text.trim().split(RegExp(r"\\s+")).where((word) => word.trim().isNotEmpty).length}',
+                              'Answered ${session.answeredCount}/${session.totalItems}',
                         ),
-                        if (item.itemType.trim().toUpperCase() == 'THEORY')
-                          _StandalonePaperPill(
-                            label: 'Minimum ${item.minWordCount}',
-                          ),
                       ],
                     ),
+                    const SizedBox(height: 12),
+                    LinearProgressIndicator(
+                      value: _progressValue,
+                      minHeight: 10,
+                      borderRadius: BorderRadius.circular(999),
+                      backgroundColor: Colors.white.withValues(alpha: 0.72),
+                    ),
+                    if (_sessionMessage.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: paper.isExam
+                              ? const Color(0xFFFFF4E1)
+                              : const Color(0xFFEAF3FF),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Text(_sessionMessage),
+                      ),
+                    ],
                   ],
-                  const SizedBox(height: 12),
-                  TextButton.icon(
-                    onPressed: () => _toggleFlag(_currentIndex),
-                    icon: Icon(
-                      response?.flagged == true
-                          ? Icons.flag_rounded
-                          : Icons.outlined_flag_rounded,
-                    ),
-                    label: Text(
-                      response?.flagged == true
-                          ? 'Question flagged'
-                          : 'Flag question',
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
-            const SizedBox(height: AppSpacing.item),
-            SoftPanel(
-              colors: const [Color(0xFFF7FBFF), Color(0xFFEAF5FF)],
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Question navigator',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'Green = correct · Red = incorrect · Orange = flagged\n'
-                    'Blue = saved, not marked · White = unanswered · Outline = current question',
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: List<Widget>.generate(_totalItems, (index) {
-                      final itemResponse = _responseFor(index);
-                      final answered = itemResponse == null
-                          ? false
-                          : itemResponse.itemType.trim().toUpperCase() ==
-                                'OBJECTIVE'
-                          ? itemResponse.selectedOptionIndex >= 0
-                          : itemResponse.textAnswer.trim().isNotEmpty;
-                      final flagged = itemResponse?.flagged == true;
-                      // WHY: Flagging takes priority; selection uses an outline
-                      // so visiting a question never hides its answer status.
-                      final correctness =
-                          answered &&
-                              itemResponse.itemType.trim().toUpperCase() ==
-                                  'OBJECTIVE'
-                          ? itemResponse.isCorrect
-                          : null;
-                      final status = flagged
-                          ? 'flagged'
-                          : correctness == true
-                          ? 'correct'
-                          : correctness == false
-                          ? 'incorrect'
-                          : answered
-                          ? 'saved, not marked'
-                          : 'unanswered';
-                      final statusColor = flagged
-                          ? const Color(0xFFFFD8A8)
-                          : correctness == true
-                          ? const Color(0xFFE8FFF0)
-                          : correctness == false
-                          ? const Color(0xFFFFDAD6)
-                          : answered
-                          ? const Color(0xFFE3ECFF)
-                          : Colors.white.withValues(alpha: 0.92);
-                      return Semantics(
-                        label: 'Question ${index + 1}, $status',
-                        selected: index == _currentIndex,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(999),
-                          onTap: () => _goToItem(index),
-                          child: Container(
-                            key: ValueKey('paper-question-navigator-$index'),
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: statusColor,
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                color: index == _currentIndex
-                                    ? AppPalette.navy
-                                    : const Color(0xFFDCE7F8),
-                                width: index == _currentIndex ? 3 : 1,
+              const SizedBox(height: AppSpacing.item),
+              if (paper.sourceUnitText.trim().isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.item),
+                  child: SoftPanel(
+                    colors: const [Color(0xFFFFFFFF), Color(0xFFF5F9FF)],
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Unit text',
+                                style: Theme.of(context).textTheme.titleMedium,
                               ),
                             ),
-                            child: Center(
+                            TextButton(
+                              onPressed: () => setState(
+                                () => _showUnitText = !_showUnitText,
+                              ),
                               child: Text(
-                                '${index + 1}',
-                                style: Theme.of(context).textTheme.titleSmall
-                                    ?.copyWith(color: AppPalette.navy),
+                                _showUnitText ? 'Hide text' : 'Show text',
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (_showUnitText) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            paper.sourceUnitText,
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              SoftPanel(
+                colors: const [Color(0xFFFFFFFF), Color(0xFFF6FAFF)],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    LearningActivityStrip(
+                      label: 'Question ${_currentIndex + 1}',
+                      details: [
+                        item.itemType.trim().toUpperCase() == 'OBJECTIVE'
+                            ? 'Multiple choice'
+                            : item.itemType.trim().toUpperCase() == 'THEORY'
+                            ? 'Written answer'
+                            : 'Fill the gap',
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    QuestionPicture(
+                      dataUrl: item.imageDataUrl,
+                      description: item.imageDescription,
+                    ),
+                    if (item.learningText.trim().isNotEmpty) ...[
+                      SoftPanel(
+                        colors: [LearningColors.cream(context)],
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(Icons.menu_book_rounded),
+                                const SizedBox(width: 10),
+                                Text(
+                                  'Learn First',
+                                  style: Theme.of(
+                                    context,
+                                  ).textTheme.titleMedium,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              item.learningText,
+                              style: Theme.of(context).textTheme.bodyLarge,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    Text(
+                      item.prompt,
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                    const SizedBox(height: AppSpacing.item),
+                    if (item.itemType.trim().toUpperCase() == 'OBJECTIVE')
+                      _ObjectiveAnswerFeedback(response: response),
+                    if (item.itemType.trim().toUpperCase() == 'OBJECTIVE')
+                      ...item.options.asMap().entries.map((entry) {
+                        final optionIndex = entry.key;
+                        final selected =
+                            response?.selectedOptionIndex == optionIndex;
+                        final feedbackColor = response?.isCorrect == true
+                            ? const Color(0xFF176B3A)
+                            : response?.isCorrect == false
+                            ? const Color(0xFFB3261E)
+                            : LearningColors.primary(context);
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(20),
+                            onTap: () => _saveObjectiveAnswer(
+                              _currentIndex,
+                              optionIndex,
+                            ),
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(16),
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? feedbackColor.withValues(alpha: 0.10)
+                                    : Colors.white.withValues(alpha: 0.92),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: selected
+                                      ? feedbackColor
+                                      : const Color(0xFFDCE7F8),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      color: selected
+                                          ? feedbackColor
+                                          : const Color(0xFFEAF2FF),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Center(
+                                      child: Text(
+                                        String.fromCharCode(65 + optionIndex),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleSmall
+                                            ?.copyWith(
+                                              color: selected
+                                                  ? Colors.white
+                                                  : LearningColors.ink(context),
+                                            ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(
+                                      entry.value,
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.bodyLarge,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
+                        );
+                      })
+                    else ...[
+                      if (item.itemType.trim().toUpperCase() == 'THEORY') ...[
+                        const Text('Your teacher will mark this answer.'),
+                        const SizedBox(height: 12),
+                      ],
+                      TextFormField(
+                        controller: _textControllers.putIfAbsent(
+                          _currentIndex,
+                          () => TextEditingController(
+                            text: response?.textAnswer ?? '',
+                          ),
                         ),
-                      );
-                    }),
-                  ),
-                ],
+                        minLines: item.itemType.trim().toUpperCase() == 'THEORY'
+                            ? 8
+                            : 3,
+                        maxLines: item.itemType.trim().toUpperCase() == 'THEORY'
+                            ? 12
+                            : 4,
+                        decoration: InputDecoration(
+                          labelText:
+                              item.itemType.trim().toUpperCase() == 'THEORY'
+                              ? 'Write your answer'
+                              : 'Fill the gap answer',
+                        ),
+                        onChanged: (_) {
+                          setState(() {});
+                          _scheduleTextAutosave(_currentIndex);
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          _StandalonePaperPill(
+                            // WHY: Report the current editor count without altering marking.
+                            label:
+                                'Words ${(_textControllers[_currentIndex]?.text.trim().isEmpty ?? true) ? 0 : _textControllers[_currentIndex]!.text.trim().split(RegExp(r"\s+")).where((word) => word.trim().isNotEmpty).length}',
+                          ),
+                          if (item.itemType.trim().toUpperCase() == 'THEORY')
+                            _StandalonePaperPill(
+                              label: 'Minimum ${item.minWordCount}',
+                            ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    TextButton.icon(
+                      onPressed: () => _toggleFlag(_currentIndex),
+                      icon: Icon(
+                        response?.flagged == true
+                            ? Icons.flag_rounded
+                            : Icons.outlined_flag_rounded,
+                      ),
+                      label: Text(
+                        response?.flagged == true
+                            ? 'Question flagged'
+                            : 'Flag question',
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: AppSpacing.item),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: _currentIndex == 0
-                        ? null
-                        : () => _goToItem(_currentIndex - 1),
-                    child: const Text('Previous'),
-                  ),
+              const SizedBox(height: AppSpacing.item),
+              SoftPanel(
+                colors: const [Color(0xFFF7FBFF), Color(0xFFEAF5FF)],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Question navigator',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Green = correct · Red = incorrect · Orange = flagged\n'
+                      'Blue = saved, not marked · White = unanswered · Outline = current question',
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: List<Widget>.generate(_totalItems, (index) {
+                        final itemResponse = _responseFor(index);
+                        final answered = itemResponse == null
+                            ? false
+                            : itemResponse.itemType.trim().toUpperCase() ==
+                                  'OBJECTIVE'
+                            ? itemResponse.selectedOptionIndex >= 0
+                            : itemResponse.textAnswer.trim().isNotEmpty;
+                        final flagged = itemResponse?.flagged == true;
+                        // WHY: Flagging takes priority; selection uses an outline
+                        // so visiting a question never hides its answer status.
+                        final correctness =
+                            answered &&
+                                itemResponse.itemType.trim().toUpperCase() ==
+                                    'OBJECTIVE'
+                            ? itemResponse.isCorrect
+                            : null;
+                        final status = flagged
+                            ? 'flagged'
+                            : correctness == true
+                            ? 'correct'
+                            : correctness == false
+                            ? 'incorrect'
+                            : answered
+                            ? 'saved, not marked'
+                            : 'unanswered';
+                        final statusColor = flagged
+                            ? const Color(0xFFFFD8A8)
+                            : correctness == true
+                            ? const Color(0xFFE8FFF0)
+                            : correctness == false
+                            ? const Color(0xFFFFDAD6)
+                            : answered
+                            ? const Color(0xFFE3ECFF)
+                            : Colors.white.withValues(alpha: 0.92);
+                        return Semantics(
+                          label: 'Question ${index + 1}, $status',
+                          selected: index == _currentIndex,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: () => _goToItem(index),
+                            child: Container(
+                              key: ValueKey('paper-question-navigator-$index'),
+                              width: 48,
+                              height: 48,
+                              decoration: BoxDecoration(
+                                color: statusColor,
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: index == _currentIndex
+                                      ? LearningColors.ink(context)
+                                      : const Color(0xFFDCE7F8),
+                                  width: index == _currentIndex ? 3 : 1,
+                                ),
+                              ),
+                              child: Center(
+                                child: Text(
+                                  '${index + 1}',
+                                  style: Theme.of(context).textTheme.titleSmall
+                                      ?.copyWith(
+                                        color: LearningColors.ink(context),
+                                      ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: GradientButton(
-                    label: _isSubmitting
-                        ? 'Submitting...'
-                        : _isLastItem
-                        ? 'Submit ${paper.isExam ? 'Exam' : 'Test'}'
-                        : 'Next question',
-                    colors: paper.isExam
-                        ? const [Color(0xFFF0B45D), Color(0xFFE58E3F)]
-                        : AppPalette.studentGradient,
-                    onPressed: _isSubmitting
-                        ? () {}
-                        : _isLastItem
-                        ? _submitPaper
-                        : () => _goToItem(_currentIndex + 1),
-                  ),
+              ),
+              const SizedBox(height: AppSpacing.item),
+              // WHY: Keep secondary navigation readable on the navy canvas.
+              SoftPanel(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: _currentIndex == 0
+                            ? null
+                            : () => _goToItem(_currentIndex - 1),
+                        child: const Text('Previous'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: GradientButton(
+                        label: _isSubmitting
+                            ? 'Submitting...'
+                            : _isLastItem
+                            ? 'Submit ${paper.isExam ? 'Exam' : 'Test'}'
+                            : 'Next question',
+                        colors: paper.isExam
+                            ? const [Color(0xFFF0B45D), Color(0xFFE58E3F)]
+                            : AppPalette.studentGradient,
+                        onPressed: _isSubmitting
+                            ? () {}
+                            : _isLastItem
+                            ? _submitPaper
+                            : () => _goToItem(_currentIndex + 1),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1215,7 +1246,7 @@ class _StandalonePaperStatusShell extends StatelessWidget {
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 680),
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(AppSpacing.screen),
             child: SoftPanel(
               colors: const [Color(0xFFFFFFFF), Color(0xFFF5FAFF)],
@@ -1231,7 +1262,7 @@ class _StandalonePaperStatusShell extends StatelessWidget {
                   Text(
                     subtitle,
                     style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      color: AppPalette.textMuted,
+                      color: LearningColors.muted(context),
                     ),
                   ),
                   const SizedBox(height: AppSpacing.item),
@@ -1300,7 +1331,7 @@ class _StandaloneBeforeBeginShell extends StatelessWidget {
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(AppSpacing.screen),
             child: SoftPanel(
               colors: isExam
@@ -1323,7 +1354,7 @@ class _StandaloneBeforeBeginShell extends StatelessWidget {
                   Text(
                     'Read the rules before starting this ${isExam ? 'exam' : 'test'}. Once you press begin, the session starts for real.',
                     style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      color: AppPalette.textMuted,
+                      color: LearningColors.muted(context),
                     ),
                   ),
                   const SizedBox(height: AppSpacing.item),
@@ -1355,7 +1386,7 @@ class _StandaloneBeforeBeginShell extends StatelessWidget {
                       child: Text(
                         paper.teacherNote,
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: AppPalette.navy,
+                          color: LearningColors.ink(context),
                         ),
                       ),
                     ),
@@ -1367,12 +1398,12 @@ class _StandaloneBeforeBeginShell extends StatelessWidget {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Padding(
-                            padding: EdgeInsets.only(top: 2),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
                             child: Icon(
                               Icons.check_circle_outline_rounded,
                               size: 20,
-                              color: AppPalette.navy,
+                              color: LearningColors.ink(context),
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -1521,14 +1552,14 @@ class _ObjectiveAnswerFeedback extends StatelessWidget {
         ? const Color(0xFF176B3A)
         : correct == false
         ? const Color(0xFFB3261E)
-        : AppPalette.primaryBlue;
+        : LearningColors.primary(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Wrap(
           spacing: 12,
           runSpacing: 6,
-          children: const [
+          children: [
             Text(
               'Green = correct',
               style: TextStyle(
@@ -1545,7 +1576,7 @@ class _ObjectiveAnswerFeedback extends StatelessWidget {
             ),
             Text(
               'Blue = saved, not checked',
-              style: TextStyle(color: AppPalette.primaryBlue),
+              style: TextStyle(color: LearningColors.primary(context)),
             ),
             Text('White = not selected'),
           ],

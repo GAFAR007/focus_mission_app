@@ -18,6 +18,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_palette.dart';
 import '../../../core/constants/app_spacing.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/download_text_file.dart';
 import '../../../core/utils/focus_mission_api.dart';
 import '../../../shared/models/focus_mission_models.dart';
@@ -122,7 +123,10 @@ class _StandalonePaperLibraryScreenState
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      LearningWorkspace(child: Builder(builder: _buildWorkspace));
+
+  Widget _buildWorkspace(BuildContext context) {
     final subjects = <String, String>{
       for (final paper in _papers)
         if (paper.subject != null) paper.subject!.id: paper.subject!.name,
@@ -136,33 +140,29 @@ class _StandalonePaperLibraryScreenState
         )
         .toList();
     return FocusScaffold(
+      onBack: () => Navigator.of(context).pop(),
       child: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.screen),
+          padding: EdgeInsets.all(
+            MediaQuery.sizeOf(context).width < 700 ? 12 : 60,
+          ),
           children: [
-            Row(
-              children: [
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.arrow_back_ios_new_rounded),
-                ),
-                Expanded(
-                  child: Text(
-                    'Tests & Exams',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Refresh papers',
-                  onPressed: _isLoading ? null : _loadPapers,
-                  icon: const Icon(Icons.refresh_rounded),
-                ),
-              ],
+            LearningPageHeading(
+              teacher: true,
+              title: 'Tests & Exams',
+              subtitle: 'Review drafts and published questions.',
+              objectiveLabel: 'Learner',
+              objective: widget.student.name,
             ),
-            Text(
-              '${widget.student.name} · Review drafts and published questions.',
+            LearningActivityStrip(
+              label: 'Paper library',
+              details: ['${_papers.length} saved papers'],
+              trailing: IconButton(
+                tooltip: 'Refresh papers',
+                onPressed: _isLoading ? null : _loadPapers,
+                icon: const Icon(Icons.refresh_rounded),
+              ),
             ),
-            const SizedBox(height: AppSpacing.item),
             SoftPanel(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -244,12 +244,19 @@ class _StandalonePaperLibraryScreenState
             else ...[
               Text(
                 '${filtered.length} ${filtered.length == 1 ? 'paper' : 'papers'}',
-                style: Theme.of(context).textTheme.titleSmall,
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  color: LearningColors.canvasInk(context),
+                ),
               ),
               if (filtered.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 24),
-                  child: Text('No Tests or Exams match these filters.'),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 24),
+                  child: Text(
+                    'No Tests or Exams match these filters.',
+                    style: TextStyle(
+                      color: LearningColors.canvasMuted(context),
+                    ),
+                  ),
                 ),
               for (final paper in filtered)
                 Padding(
@@ -342,40 +349,40 @@ class _PaperQuestionsScreen extends StatelessWidget {
   final StandalonePaperDraft paper;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      LearningWorkspace(child: Builder(builder: _buildWorkspace));
+
+  Widget _buildWorkspace(BuildContext context) {
     // WHY: A read-only teacher preview exposes the actual saved questions and
     // answer keys without changing the draft or any student's submitted work.
     return FocusScaffold(
+      onBack: () => Navigator.of(context).pop(),
       child: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.screen),
+          padding: EdgeInsets.all(
+            MediaQuery.sizeOf(context).width < 700 ? 12 : 60,
+          ),
           children: [
-            Row(
-              children: [
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.arrow_back_ios_new_rounded),
-                ),
-                Expanded(
-                  child: Text(
-                    paper.title,
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                ),
-              ],
-            ),
-            Text(
-              '${paper.isDraft ? 'Draft' : 'Published'} · ${paper.items.length} questions · Read-only preview',
+            LearningPageHeading(
+              teacher: true,
+              title: paper.title,
+              subtitle:
+                  '${paper.isDraft ? 'Draft' : 'Published'} · ${paper.items.length} questions · Read-only preview',
+              objectiveLabel: 'Paper details',
+              objective:
+                  '${paper.subject?.name ?? 'Subject'} · ${paper.paperKind == 'EXAM' ? 'Exam' : 'Test'}',
             ),
             if (paper.sourceUnitText.isNotEmpty)
-              ExpansionTile(
-                title: const Text('Unit text'),
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(AppSpacing.item),
-                    child: SelectableText(paper.sourceUnitText),
-                  ),
-                ],
+              SoftPanel(
+                child: ExpansionTile(
+                  title: const Text('Unit text'),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(AppSpacing.item),
+                      child: SelectableText(paper.sourceUnitText),
+                    ),
+                  ],
+                ),
               ),
             for (final (index, item) in paper.items.indexed)
               Padding(
@@ -394,8 +401,20 @@ class _PaperQuestionsScreen extends StatelessWidget {
                       ),
                       if (item.learningText.isNotEmpty) ...[
                         const SizedBox(height: 10),
-                        const Text('Learn First'),
-                        SelectableText(item.learningText),
+                        SoftPanel(
+                          colors: [LearningColors.cream(context)],
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Learn First',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                              const SizedBox(height: 8),
+                              SelectableText(item.learningText),
+                            ],
+                          ),
+                        ),
                       ],
                       const SizedBox(height: 10),
                       QuestionPicture(
@@ -1900,7 +1919,10 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      LearningWorkspace(child: Builder(builder: _buildWorkspace));
+
+  Widget _buildWorkspace(BuildContext context) {
     final isBusy =
         _isLoading ||
         _isSaving ||
@@ -1924,58 +1946,39 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
     final latestSession = _latestSession;
 
     return FocusScaffold(
+      onBack: () => Navigator.of(context).pop(),
       child: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(AppSpacing.screen),
+          padding: EdgeInsets.all(
+            MediaQuery.sizeOf(context).width < 700 ? 12 : 60,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.arrow_back_ios_new_rounded),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Standalone $_paperLabel',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
+              LearningPageHeading(
+                teacher: true,
+                title: '$_paperLabel builder',
+                subtitle:
+                    'Create, review and publish your $_paperLabel questions.',
+                objectiveLabel: 'Learner',
+                objective: _targetStudentLabel,
+              ),
+              LearningActivityStrip(
+                label: _paperLabel,
+                details: [
+                  widget.subject.name,
+                  ?_sharedYearGroup,
+                  _sessionTypeLabel(_sessionType),
+                  _targetDateKey,
                 ],
-              ),
-              const SizedBox(height: AppSpacing.compact),
-              Text(
-                'Standalone $_paperLabel drafts stay outside Daily Missions and Assessment Mode. Mixed Objective, Fill Gap, and Theory items are allowed here.',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyMedium?.copyWith(color: AppPalette.textMuted),
-              ),
-              const SizedBox(height: AppSpacing.section),
-              SoftPanel(
-                colors: const [Color(0xFFF7FBFF), Color(0xFFE6F3FF)],
-                child: Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    _InfoPill(label: _targetStudentLabel),
-                    if (_sharedYearGroup != null)
-                      _InfoPill(label: _sharedYearGroup!),
-                    _InfoPill(label: widget.subject.name),
-                    _InfoPill(label: _paperLabel),
-                    _InfoPill(label: _sessionTypeLabel(_sessionType)),
-                    _InfoPill(label: _targetDateKey),
-                  ],
-                ),
               ),
               if (_isBulkMode) ...[
                 const SizedBox(height: AppSpacing.compact),
                 Text(
                   'Targets: ${_selectedStudents.map((student) => student.name).join(', ')}',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: AppPalette.textMuted),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: LearningColors.canvasMuted(context),
+                  ),
                 ),
               ],
               const SizedBox(height: AppSpacing.section),
@@ -2078,54 +2081,66 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _MetaActionCard(
-                            label: 'Target date',
-                            value: _targetDateKey,
-                            onTap: _pickTargetDate,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            initialValue: _sessionType,
-                            decoration: const InputDecoration(
-                              labelText: 'Lesson slot',
-                            ),
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'morning',
-                                child: Text('Morning'),
+                    // WHY: Paper settings stack on phones and with large text;
+                    // every existing control keeps its controller and callback.
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final width = constraints.maxWidth < 650
+                            ? constraints.maxWidth
+                            : (constraints.maxWidth - 24) / 3;
+                        return Wrap(
+                          spacing: 12,
+                          runSpacing: 12,
+                          children: [
+                            SizedBox(
+                              width: width,
+                              child: _MetaActionCard(
+                                label: 'Target date',
+                                value: _targetDateKey,
+                                onTap: _pickTargetDate,
                               ),
-                              DropdownMenuItem(
-                                value: 'afternoon',
-                                child: Text('Afternoon'),
-                              ),
-                            ],
-                            onChanged: (value) {
-                              if (value == null) {
-                                return;
-                              }
-                              setState(
-                                () => _sessionType =
-                                    _normalizeStandaloneSessionType(value),
-                              );
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _durationController,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'Duration (minutes)',
                             ),
-                          ),
-                        ),
-                      ],
+                            SizedBox(
+                              width: width,
+                              child: DropdownButtonFormField<String>(
+                                initialValue: _sessionType,
+                                decoration: const InputDecoration(
+                                  labelText: 'Lesson slot',
+                                ),
+                                items: const [
+                                  DropdownMenuItem(
+                                    value: 'morning',
+                                    child: Text('Morning'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'afternoon',
+                                    child: Text('Afternoon'),
+                                  ),
+                                ],
+                                onChanged: (value) {
+                                  if (value == null) {
+                                    return;
+                                  }
+                                  setState(
+                                    () => _sessionType =
+                                        _normalizeStandaloneSessionType(value),
+                                  );
+                                },
+                              ),
+                            ),
+                            SizedBox(
+                              width: width,
+                              child: TextFormField(
+                                controller: _durationController,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  labelText: 'Duration (minutes)',
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
                     ),
                     const SizedBox(height: 12),
                     Text(
@@ -2133,7 +2148,7 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
                           ? 'Populate draft reads the uploaded file directly. Unit text stays teacher-reviewed here, and this paper will open in the ${_sessionTypeLabel(_sessionType).toLowerCase()} slot.'
                           : 'Imported from $_selectedSourceFileName${_selectedSourceFileType.trim().isEmpty ? '' : ' · $_selectedSourceFileType'} for the ${_sessionTypeLabel(_sessionType).toLowerCase()} slot.',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppPalette.textMuted,
+                        color: LearningColors.muted(context),
                       ),
                     ),
                     if (isPublished) ...[
@@ -2214,7 +2229,7 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
                     Text(
                       'Mix objective, fill gap, and theory items in one standalone $_paperLabel.',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppPalette.textMuted,
+                        color: LearningColors.muted(context),
                       ),
                     ),
                     const SizedBox(height: AppSpacing.item),
@@ -2482,8 +2497,9 @@ class _StandalonePaperItemCard extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(AppSpacing.item),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.84),
+        color: LearningColors.surface(context),
         borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+        border: Border.all(color: LearningColors.border(context)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2497,8 +2513,8 @@ class _StandalonePaperItemCard extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     _InfoPill(label: 'Item ${index + 1}'),
-                    SizedBox(
-                      width: 220,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 220),
                       child: DropdownButtonFormField<String>(
                         // Keep the selected label within the compact item card.
                         isExpanded: true,
@@ -2640,15 +2656,21 @@ class _StandalonePaperItemCard extends StatelessWidget {
               child: const Text('Save picture'),
             ),
           const SizedBox(height: 12),
-          TextFormField(
-            controller: editor.learningTextController,
-            minLines: 2,
-            maxLines: 4,
-            decoration: const InputDecoration(
-              labelText: 'Learn First',
-              hintText: 'Optional teaching cue for this item...',
+          // WHY: The same golden reading cue distinguishes teaching text
+          // from the prompt while retaining the teacher's original controller.
+          SoftPanel(
+            colors: [LearningColors.cream(context)],
+            padding: const EdgeInsets.all(14),
+            child: TextFormField(
+              controller: editor.learningTextController,
+              minLines: 2,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: 'Learn First',
+                hintText: 'Optional teaching cue for this item...',
+              ),
+              onChanged: (_) => onChanged(),
             ),
-            onChanged: (_) => onChanged(),
           ),
           const SizedBox(height: 12),
           TextFormField(
@@ -2677,6 +2699,15 @@ class _StandalonePaperItemCard extends StatelessWidget {
               ),
             ),
             DropdownButtonFormField<int>(
+              isExpanded: true,
+              // WHY: Short selected labels stay readable with enlarged text;
+              // the menu still lists the full correct-answer choices.
+              selectedItemBuilder: (_) => const [
+                Text('A'),
+                Text('B'),
+                Text('C'),
+                Text('D'),
+              ],
               initialValue: editor.correctIndex.clamp(0, 3),
               items: const [
                 DropdownMenuItem(value: 0, child: Text('Correct answer: A')),
@@ -2955,8 +2986,8 @@ class _ImportActionCard extends StatelessWidget {
                   color: active
                       ? Colors.white
                       : enabled
-                      ? AppPalette.navy
-                      : AppPalette.textMuted,
+                      ? LearningColors.ink(context)
+                      : LearningColors.muted(context),
                 ),
               ),
               const SizedBox(width: 12),
@@ -2971,8 +3002,8 @@ class _ImportActionCard extends StatelessWidget {
                         color: active
                             ? Colors.white
                             : enabled
-                            ? AppPalette.navy
-                            : AppPalette.textMuted,
+                            ? LearningColors.ink(context)
+                            : LearningColors.muted(context),
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -2984,7 +3015,7 @@ class _ImportActionCard extends StatelessWidget {
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: active
                             ? Colors.white.withValues(alpha: 0.92)
-                            : AppPalette.textMuted,
+                            : LearningColors.muted(context),
                         height: 1.3,
                       ),
                     ),
@@ -3070,9 +3101,9 @@ class _StandaloneSessionPanel extends StatelessWidget {
                       ? 'This $paperLabel is published for the $sessionTypeLabel slot. A live session summary will appear once the student begins.'
                       : 'Save and publish this $paperLabel to let the student begin in the $sessionTypeLabel slot.'
                 : 'Resume saved answers, track the sitting, and review theory answers here.',
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(color: AppPalette.textMuted),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: LearningColors.muted(context),
+            ),
           ),
           const SizedBox(height: AppSpacing.item),
           Wrap(
@@ -3139,9 +3170,9 @@ class _StandaloneSessionPanel extends StatelessWidget {
                 'Started: ${_formatStandaloneDateTime(latestSession.startedAt)}\n'
                 'Submitted: ${_formatStandaloneDateTime(latestSession.submittedAt)}\n'
                 'Last heartbeat: ${_formatStandaloneDateTime(latestSession.lastHeartbeatAt)}',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: AppPalette.navy),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: LearningColors.ink(context),
+                ),
               ),
             ),
           ],
@@ -3156,9 +3187,9 @@ class _StandaloneSessionPanel extends StatelessWidget {
               latestSession?.reviewStatus == 'scored'
                   ? 'These written answers are already scored. You can still adjust the marks and save again.'
                   : 'Score each written response from 0 to 100 before saving the review.',
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: AppPalette.textMuted),
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: LearningColors.muted(context),
+              ),
             ),
             const SizedBox(height: AppSpacing.item),
             ...theoryResponses.map((response) {
@@ -3206,7 +3237,7 @@ class _StandaloneSessionPanel extends StatelessWidget {
                           'Learn First',
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(
-                                color: AppPalette.textMuted,
+                                color: LearningColors.muted(context),
                                 fontWeight: FontWeight.w700,
                               ),
                         ),
@@ -3226,7 +3257,7 @@ class _StandaloneSessionPanel extends StatelessWidget {
                       Text(
                         'Student answer',
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: AppPalette.textMuted,
+                          color: LearningColors.muted(context),
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -3262,7 +3293,7 @@ class _StandaloneSessionPanel extends StatelessWidget {
                           'Expected answer',
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(
-                                color: AppPalette.textMuted,
+                                color: LearningColors.muted(context),
                                 fontWeight: FontWeight.w700,
                               ),
                         ),
@@ -3444,9 +3475,9 @@ class _ImportReadinessCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             readiness.summary,
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(color: AppPalette.textMuted),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: LearningColors.muted(context),
+            ),
           ),
           if (readiness.detectedSignals.isNotEmpty) ...[
             const SizedBox(height: 12),

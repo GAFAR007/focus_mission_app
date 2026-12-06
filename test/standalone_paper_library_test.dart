@@ -197,7 +197,7 @@ void main() {
       await _pump(tester, api);
       await tester.tap(find.byKey(const ValueKey('manage-paper-exam-draft')));
       await tester.pumpAndSettle();
-      expect(find.text('Standalone Exam'), findsOneWidget);
+      expect(find.text('Exam builder'), findsOneWidget);
       final title = tester.widget<TextFormField>(
         find.widgetWithText(TextFormField, 'Exam title'),
       );
@@ -208,7 +208,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(api.publishedIds, ['exam-draft']);
       expect(find.text('Unpublish Exam'), findsOneWidget);
-      final back = find.byIcon(Icons.arrow_back_ios_new_rounded);
+      final back = find.byTooltip('Back');
       await tester.ensureVisible(back);
       await tester.tap(back);
       await tester.pumpAndSettle();
@@ -243,13 +243,18 @@ void main() {
   ) async {
     final api = _PaperApi()..failLoad = true;
     await _pump(tester, api, size: const Size(390, 844));
+    // WHY: The shared workspace heading can place the retry card below the fold.
+    await tester.scrollUntilVisible(find.text('Retry'), 180);
     expect(find.text('Retry'), findsOneWidget);
     api.failLoad = false;
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Exams'));
     await tester.tap(find.widgetWithText(ChoiceChip, 'Exams'));
+    await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'Published'));
     await tester.tap(find.widgetWithText(ChoiceChip, 'Published'));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('1 paper'), 160);
     expect(find.text('1 paper'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
