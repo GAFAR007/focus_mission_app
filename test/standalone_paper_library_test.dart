@@ -310,8 +310,24 @@ void main() {
         );
         await tester.ensureVisible(gapPrompt);
         await tester.enterText(gapPrompt, 'Our file is _____.');
+        await _tapText(tester, 'Multiple-choice support');
+        for (final entry in [
+          'index.html',
+          'main.html',
+          'about.html',
+          'contact.html',
+        ].indexed) {
+          final field = find.widgetWithText(
+            TextFormField,
+            'Essay option ${String.fromCharCode(65 + entry.$1)}',
+          );
+          await tester.ensureVisible(field);
+          await tester.enterText(field, entry.$2);
+        }
+
         await _tapText(tester, 'Student preview');
         expect(_previewText('Our file is _____.'), findsOneWidget);
+        expect(_previewText('A) index.html'), findsOneWidget);
         expect(_previewText('Expected answer: index.html'), findsNothing);
         await tester.ensureVisible(
           find.byKey(const ValueKey('review-type-THEORY')),
@@ -342,6 +358,12 @@ void main() {
         ]);
         expect(saved.items[0].correctIndex, 1);
         expect(saved.items[1].expectedAnswer, 'index.html');
+        expect(saved.items[1].options, [
+          'index.html',
+          'main.html',
+          'about.html',
+          'contact.html',
+        ]);
         await _tapText(tester, 'Back to papers');
         expect(find.text('Leave draft review?'), findsNothing);
         expect(

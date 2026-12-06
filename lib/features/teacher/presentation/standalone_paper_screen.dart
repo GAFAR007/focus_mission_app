@@ -1975,6 +1975,16 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
           buffer.writeln('</div>');
         }
       } else if (item.itemType == 'FILL_GAP') {
+        if (item.options.length == 4) {
+          buffer.writeln(
+            '<div class="field-label">Multiple-choice support</div><ol type="A">',
+          );
+          for (final option in item.options) {
+            buffer.writeln('<li>${_buildRichTextHtml(option)}</li>');
+          }
+          buffer.writeln('</ol>');
+        }
+
         if (includeAnswers) {
           buffer
             ..writeln('<div class="answer-card">')
@@ -2171,7 +2181,8 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
           style: Theme.of(context).textTheme.titleLarge,
         ),
         const SizedBox(height: 12),
-        if (item.itemType == 'OBJECTIVE')
+        if (item.itemType == 'OBJECTIVE' ||
+            (item.itemType == 'FILL_GAP' && item.options.length == 4))
           for (final (index, option) in item.options.indexed)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -2181,8 +2192,8 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
                   '${String.fromCharCode(65 + index)}) $option',
                 ),
               ),
-            )
-        else ...[
+            ),
+        if (item.itemType != 'OBJECTIVE') ...[
           SoftPanel(
             child: Text(
               item.itemType == 'THEORY'
@@ -2790,7 +2801,7 @@ class _StandalonePaperItemController {
   }
 
   factory _StandalonePaperItemController.fromItem(StandalonePaperItem item) {
-    return _StandalonePaperItemController(
+    final editor = _StandalonePaperItemController(
       imageDataUrl: item.imageDataUrl,
       imageDescription: item.imageDescription,
       itemType: item.itemType,
@@ -2814,11 +2825,15 @@ class _StandalonePaperItemController {
         text: item.minWordCount.toString(),
       ),
     );
+    editor.choiceOptionsEnabled =
+        item.itemType == 'FILL_GAP' && item.options.isNotEmpty;
+    return editor;
   }
 
   String imageDataUrl;
   String imageDescription;
   String itemType;
+  bool choiceOptionsEnabled = false;
   final TextEditingController learningTextController;
   final TextEditingController promptController;
   final List<TextEditingController> optionControllers;
@@ -2843,9 +2858,13 @@ class _StandalonePaperItemController {
       imageDescription: imageDescription,
       learningText: learningTextController.text.trim(),
       prompt: promptController.text.trim(),
-      options: optionControllers
-          .map((controller) => controller.text.trim())
-          .toList(growable: false),
+      options:
+          itemType == 'OBJECTIVE' ||
+              (itemType == 'FILL_GAP' && choiceOptionsEnabled)
+          ? optionControllers
+                .map((controller) => controller.text.trim())
+                .toList(growable: false)
+          : const <String>[],
       correctIndex: itemType == 'OBJECTIVE' ? correctIndex : -1,
       expectedAnswer: itemType == 'OBJECTIVE' ? '' : expectedAnswer,
       acceptedAnswers: itemType == 'FILL_GAP'
@@ -2891,6 +2910,11 @@ class _StandalonePaperItemController {
       return '$label fill gap items need an accepted answer.';
     }
 
+    if (itemType == 'FILL_GAP' &&
+        choiceOptionsEnabled &&
+        optionControllers.any((c) => c.text.trim().isEmpty)) {
+      return '$label essay choices need four options.';
+    }
     if (itemType == 'THEORY') {
       final minWordCount =
           int.tryParse(minWordCountController.text.trim()) ?? -1;
@@ -3180,6 +3204,38 @@ class _StandalonePaperItemCard extends StatelessWidget {
               onChanged: (_) => onChanged(),
             ),
           ] else ...[
+            if (editor.itemType == 'FILL_GAP') ...[
+              const SizedBox(height: 12),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Multiple-choice support'),
+                subtitle: const Text(
+                  'Offer A–D options alongside the written answer.',
+                ),
+                value: editor.choiceOptionsEnabled,
+                // WHY: Only a teacher editing a draft may add or remove choices.
+                onChanged: readOnlyContent
+                    ? null
+                    : (value) {
+                        editor.choiceOptionsEnabled = value == true;
+                        onChanged();
+                      },
+              ),
+              if (editor.choiceOptionsEnabled)
+                for (final entry in editor.optionControllers.asMap().entries)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: TextFormField(
+                      readOnly: readOnlyContent,
+                      controller: entry.value,
+                      decoration: InputDecoration(
+                        labelText:
+                            'Essay option ${String.fromCharCode(65 + entry.key)}',
+                      ),
+                      onChanged: (_) => onChanged(),
+                    ),
+                  ),
+            ],
             const SizedBox(height: 12),
             TextFormField(
               readOnly: readOnlyContent,

@@ -83,18 +83,30 @@ Map<String, dynamic> _paper(String kind) => {
 };
 
 class _PaperApi extends FocusMissionApi {
-  _PaperApi(this.kind, {Duration? duration = const Duration(minutes: 30)})
-    : endsAt = duration == null
-          ? null
-          : DateTime.now().add(duration).toUtc().toIso8601String();
+  _PaperApi(
+    this.kind, {
+    this.essayChoices = false,
+    Duration? duration = const Duration(minutes: 30),
+  }) : endsAt = duration == null
+           ? null
+           : DateTime.now().add(duration).toUtc().toIso8601String();
   final String kind;
+  final bool essayChoices;
   int starts = 0, current = 0;
   final saved = <int, Map<String, dynamic>>{};
   String status = 'active';
   final String? endsAt;
   StartedStandalonePaperSession state() =>
       StartedStandalonePaperSession.fromJson({
-        'paper': _paper(kind),
+        'paper': essayChoices
+            ? (_paper(kind)
+                ..['items'][1]['options'] = [
+                  'payment',
+                  'account',
+                  'order',
+                  'review',
+                ])
+            : _paper(kind),
         'session': {
           'id': 'sitting',
           'status': status,
@@ -289,6 +301,70 @@ void main() {
     }
   });
   for (final kind in ['TEST', 'EXAM']) {
+    for (final size in [const Size(420, 900), const Size(1512, 982)]) {
+      testWidgets('$kind essay choices preserve writing ${size.width}', (
+        tester,
+      ) async {
+        final api = _PaperApi(kind, essayChoices: true)..current = 1;
+        await _pump(
+          tester,
+          StandalonePaperPlayScreen(session: _student, paperId: kind, api: api),
+          size,
+          Brightness.dark,
+        );
+        final choice = find.byKey(const ValueKey('essay-option-2'));
+        await tester.ensureVisible(choice);
+        await tester.tap(choice);
+        await tester.pumpAndSettle();
+        expect(api.saved[1]!['textAnswer'], 'order');
+        expect(api.saved[1]!['selectedOptionIndex'], isNull);
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('essay-answer-choices')),
+        );
+        await tester.pumpAndSettle();
+        await _capture(
+          tester,
+          '${kind.toLowerCase()}-essay-choices-${size.width.toInt()}',
+        );
+        await _tap(tester, 'Written answer');
+        expect(
+          tester
+              .widget<TextFormField>(find.byType(TextFormField))
+              .controller!
+              .text,
+          'order',
+        );
+        await tester.ensureVisible(find.byType(TextFormField));
+        await tester.enterText(
+          find.byType(TextFormField),
+          'My own written answer',
+        );
+        final modes = find.byKey(const ValueKey('essay-answer-choices'));
+        await tester.ensureVisible(modes);
+        await tester.tap(modes);
+        await tester.pumpAndSettle();
+        await _tap(tester, 'Written answer');
+        expect(
+          tester
+              .widget<TextFormField>(find.byType(TextFormField))
+              .controller!
+              .text,
+          'My own written answer',
+        );
+        await _tap(tester, 'Next question');
+        await _tap(tester, 'Previous');
+        expect(
+          tester
+              .widget<TextFormField>(find.byType(TextFormField))
+              .controller!
+              .text,
+          'My own written answer',
+        );
+        expect(api.saved[1]!['textAnswer'], 'My own written answer');
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
     testWidgets('$kind theme switch keeps the sitting and live writing', (
       tester,
     ) async {

@@ -67,6 +67,7 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
   final Map<int, String> _savedTextAnswers = <int, String>{};
   final Set<int> _savingTextIndexes = <int>{};
   final Set<int> _textSaveErrors = <int>{};
+  final Map<int, bool> _essayChoiceModes = <int, bool>{};
   Future<void> _progressSaveQueue = Future<void>.value();
   final Map<String, DateTime> _recentIntegrityEvents = <String, DateTime>{};
   Timer? _heartbeatTimer;
@@ -196,6 +197,7 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
       _textControllers.clear();
       _savedTextAnswers.clear();
       _textSaveErrors.clear();
+      _essayChoiceModes.clear();
     }
     _paper = started.paper;
     _sessionState = started.session;
@@ -906,6 +908,15 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
       );
     }
 
+    final hasEssayChoices =
+        item.itemType == 'FILL_GAP' && item.options.length == 4;
+    final writtenText =
+        _textControllers[_currentIndex]?.text ?? response?.textAnswer ?? '';
+    final showEssayChoices =
+        hasEssayChoices &&
+        (_essayChoiceModes[_currentIndex] ??
+            (writtenText.trim().isEmpty ||
+                item.options.contains(writtenText.trim())));
     final clock = ValueListenableBuilder<DateTime>(
       valueListenable: _clockTick,
       // WHY: Only the clock rebuilds each second. The answer
@@ -1218,37 +1229,126 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
                               const Text('Your teacher will mark this answer.'),
                               const SizedBox(height: 12),
                             ],
-                            TextFormField(
-                              key: ValueKey(
-                                'paper-answer-${session.id}-$_currentIndex',
+                            if (hasEssayChoices) ...[
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  ChoiceChip(
+                                    key: const ValueKey('essay-answer-choices'),
+                                    label: const Text('Multiple choice'),
+                                    selected: showEssayChoices,
+                                    onSelected: _isSubmitting
+                                        ? null
+                                        : (_) => setState(
+                                            () =>
+                                                _essayChoiceModes[_currentIndex] =
+                                                    true,
+                                          ),
+                                  ),
+                                  ChoiceChip(
+                                    key: const ValueKey('essay-answer-writing'),
+                                    label: const Text('Written answer'),
+                                    selected: !showEssayChoices,
+                                    // WHY: Both views share one text answer. A
+                                    // view switch never replaces student writing.
+                                    onSelected: _isSubmitting
+                                        ? null
+                                        : (_) => setState(
+                                            () =>
+                                                _essayChoiceModes[_currentIndex] =
+                                                    false,
+                                          ),
+                                  ),
+                                ],
                               ),
-                              readOnly: _isSubmitting,
-                              controller: _textControllers.putIfAbsent(
-                                _currentIndex,
-                                () => TextEditingController(
-                                  text: response?.textAnswer ?? '',
+                              const SizedBox(height: 12),
+                              if (showEssayChoices)
+                                for (final entry
+                                    in item.options.asMap().entries)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: OutlinedButton(
+                                      key: ValueKey(
+                                        'essay-option-${entry.key}',
+                                      ),
+                                      style: OutlinedButton.styleFrom(
+                                        minimumSize: const Size(
+                                          double.infinity,
+                                          64,
+                                        ),
+                                        alignment: Alignment.centerLeft,
+                                        backgroundColor:
+                                            writtenText.trim() == entry.value
+                                            ? const Color(0xFFE7F3FF)
+                                            : LearningColors.surface(context),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            20,
+                                          ),
+                                        ),
+                                      ),
+                                      onPressed: _isSubmitting
+                                          ? null
+                                          : () {
+                                              // WHY: A deliberate choice saves its
+                                              // text through the existing ordered queue.
+                                              final controller =
+                                                  _textControllers[_currentIndex]!;
+                                              controller
+                                                  .value = TextEditingValue(
+                                                text: entry.value,
+                                                selection:
+                                                    TextSelection.collapsed(
+                                                      offset:
+                                                          entry.value.length,
+                                                    ),
+                                              );
+                                              setState(() {});
+                                              unawaited(
+                                                _saveTextAnswer(_currentIndex),
+                                              );
+                                            },
+                                      child: Text(
+                                        '${String.fromCharCode(65 + entry.key)}) ${entry.value}',
+                                      ),
+                                    ),
+                                  ),
+                            ],
+                            if (!showEssayChoices)
+                              TextFormField(
+                                key: ValueKey(
+                                  'paper-answer-${session.id}-$_currentIndex',
                                 ),
-                              ),
-                              minLines:
-                                  item.itemType.trim().toUpperCase() == 'THEORY'
-                                  ? 8
-                                  : 3,
-                              maxLines:
-                                  item.itemType.trim().toUpperCase() == 'THEORY'
-                                  ? 12
-                                  : 4,
-                              decoration: InputDecoration(
-                                labelText:
+                                readOnly: _isSubmitting,
+                                controller: _textControllers.putIfAbsent(
+                                  _currentIndex,
+                                  () => TextEditingController(
+                                    text: response?.textAnswer ?? '',
+                                  ),
+                                ),
+                                minLines:
                                     item.itemType.trim().toUpperCase() ==
                                         'THEORY'
-                                    ? 'Write your answer'
-                                    : 'Fill the gap answer',
+                                    ? 8
+                                    : 3,
+                                maxLines:
+                                    item.itemType.trim().toUpperCase() ==
+                                        'THEORY'
+                                    ? 12
+                                    : 4,
+                                decoration: InputDecoration(
+                                  labelText:
+                                      item.itemType.trim().toUpperCase() ==
+                                          'THEORY'
+                                      ? 'Write your answer'
+                                      : 'Fill the gap answer',
+                                ),
+                                onChanged: (_) {
+                                  setState(() {});
+                                  _scheduleTextAutosave(_currentIndex);
+                                },
                               ),
-                              onChanged: (_) {
-                                setState(() {});
-                                _scheduleTextAutosave(_currentIndex);
-                              },
-                            ),
                             const SizedBox(height: 10),
                             Row(
                               children: [
