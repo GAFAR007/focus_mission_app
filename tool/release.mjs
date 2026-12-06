@@ -180,6 +180,13 @@ function archive(repo, folder) {
   const tar = path.join(folder, 'source.tar'); run('git', ['archive', 'HEAD', '-o', tar], repo); run('tar', ['-xf', tar, '-C', folder], repo); fs.unlinkSync(tar);
 }
 function copy(root, destination, files) { for (const file of files) { fs.mkdirSync(path.dirname(path.join(destination, file)), { recursive: true }); fs.copyFileSync(path.join(root, file), path.join(destination, file)); } }
+export function completedFlutterTestCount(output) {
+  // WHY: An interrupted Flutter runner can exit zero after only part of the
+  // suite. Publication requires the explicit completion marker and test count.
+  const match = output.match(/\+(\d+): All tests passed!/);
+  if (!match || Number(match[1]) < 1) throw new Error('Flutter suite did not finish successfully. No deployment performed.');
+  return Number(match[1]);
+}
 function validate(backend) {
   const history = historyAt(); const entry = history.releases[0];
   if (snapshot(appRoot).digest !== entry.source.frontend.digest || snapshot(backend, 'HEAD', true).digest !== entry.source.backend.digest) throw new Error('Source changed after preparation.');
@@ -201,11 +208,14 @@ function validate(backend) {
   if (!/# skipped 0\b/.test(tests) || !/# fail 0\b/.test(tests)) throw new Error('Backend tests failed or were skipped. No deployment performed.');
   checked('flutter', ['pub', 'get'], frontend, 'pub-get');
   checked('flutter', ['analyze', '--no-pub'], frontend, 'analyze');
-  const flutterTests = checked('flutter', ['test', '--no-pub', '--reporter', 'expanded'], frontend, 'flutter-tests');
+  // WHY: Serial execution keeps the full suite reliable on constrained local
+  // release machines; every test still runs and must finish before publishing.
+  const flutterTests = checked('flutter', ['test', '--no-pub', '--reporter', 'expanded', '--concurrency=1'], frontend, 'flutter-tests');
+  const flutterTestCount = completedFlutterTestCount(flutterTests);
   checked('flutter', ['build', 'web', '--release', '--no-pub'], frontend, 'build');
   // Revalidation after losing a temporary build must not rewrite a tagged
   // release or produce a second metadata commit for the same version.
-  if (entry.validation.status !== 'passed') entry.validation = { status: 'passed', checkedAt: new Date().toISOString(), backendTests: Number(tests.match(/# tests (\d+)/)?.[1]), flutterTests: Number(flutterTests.match(/\+(\d+): All tests passed/)?.[1]), analysis: 'passed', build: 'passed', backendSyntax: 'passed', integrationTests: 'passed; no skips' };
+  if (entry.validation.status !== 'passed') entry.validation = { status: 'passed', checkedAt: new Date().toISOString(), backendTests: Number(tests.match(/# tests (\d+)/)?.[1]), flutterTests: flutterTestCount, analysis: 'passed', build: 'passed', backendSyntax: 'passed', integrationTests: 'passed; no skips' };
   generate(history, backend); copy(backend, server, ['release.json']);
   checked('node', ['src/utils/releaseGuard.js'], server, 'backend-release-guard');
   const receipt = { version: entry.version, frontendDigest: entry.source.frontend.digest, backendDigest: entry.source.backend.digest, directory, frontend, backend: server,

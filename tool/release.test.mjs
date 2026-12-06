@@ -10,7 +10,14 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { nextVersion, snapshot, git, verifyReview, dartHistory, publicArtifactMatches } from './release.mjs';
+import { nextVersion, snapshot, git, verifyReview, dartHistory, publicArtifactMatches, completedFlutterTestCount } from './release.mjs';
+
+test('Flutter validation requires actual suite completion even after a zero exit', () => {
+  assert.equal(completedFlutterTestCount('02:01 +474: All tests passed!\n'), 474);
+  for (const incomplete of ['', '00:34 +125: last test before interruption\n', '02:01 +474: Some tests failed.\n', '00:00 +0: All tests passed!\n']) {
+    assert.throws(() => completedFlutterTestCount(incomplete), /did not finish successfully/);
+  }
+});
 
 test('public artifacts tolerate only the approved exact Netlify index comment', () => {
   const original = Buffer.from('<html><head>\n  <meta charset="UTF-8">\n</head><body>Reviewed app</body></html>');
