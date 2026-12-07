@@ -19,6 +19,9 @@ import 'package:focus_mission_app/features/student/presentation/student_result_r
 import 'package:focus_mission_app/features/student/presentation/flexible_learning_helper_sheet.dart';
 import 'package:focus_mission_app/shared/models/focus_mission_models.dart';
 import 'package:focus_mission_app/shared/widgets/profile_avatar_button.dart';
+import 'package:focus_mission_app/shared/widgets/focus_scaffold.dart';
+import 'package:focus_mission_app/shared/widgets/progress_hero_card.dart';
+import 'package:focus_mission_app/shared/widgets/soft_panel.dart';
 
 const _session = AuthSession(
   token: 'synthetic-token',
@@ -34,6 +37,8 @@ const _session = AuthSession(
 class _StudentApi extends FocusMissionApi {
   final bool scheduled;
   int dashboardXp = 554;
+  int dashboardLoads = 0;
+  int timetableLoads = 0;
   bool hasMissions = false;
   List<Map<String, dynamic>> assignments = [];
   String? requestedMission;
@@ -56,6 +61,7 @@ class _StudentApi extends FocusMissionApi {
     required String token,
     required String studentId,
   }) async {
+    dashboardLoads++;
     expect(token, _session.token);
     expect(studentId, _session.user.id);
     return StudentDashboardData.fromJson({
@@ -150,7 +156,10 @@ class _StudentApi extends FocusMissionApi {
   Future<List<TodaySchedule>> fetchStudentTimetable({
     required String token,
     required String studentId,
-  }) async => scheduled ? [schedule] : [];
+  }) async {
+    timetableLoads++;
+    return scheduled ? [schedule] : [];
+  }
 
   @override
   Future<List<MissionPayload>> fetchStudentAssignedMissions({
@@ -244,6 +253,86 @@ Future<void> _pump(
 }
 
 void main() {
+  for (final width in [390.0, 1440.0]) {
+    testWidgets('student appearance changes only the canvas at $width', (
+      tester,
+    ) async {
+      final api = _StudentApi();
+      await _pump(tester, width: width, api: api);
+      final scaffold = find.byType(FocusScaffold);
+      BoxDecoration canvas() =>
+          tester
+                  .widget<Container>(
+                    find
+                        .descendant(
+                          of: scaffold,
+                          matching: find.byType(Container),
+                        )
+                        .first,
+                  )
+                  .decoration!
+              as BoxDecoration;
+      final lightCanvas = canvas();
+      final panels = tester
+          .widgetList<SoftPanel>(find.byType(SoftPanel))
+          .map((panel) => [panel.colors, panel.padding, panel.solid])
+          .toList();
+      final hero = tester.widget<ProgressHeroCard>(
+        find.byType(ProgressHeroCard),
+      );
+      final nameStyle = tester.widget<Text>(find.text('Student Example')).style;
+      final headingStyle = tester
+          .widget<Text>(find.text("Today's lessons"))
+          .style;
+      final headerSize = tester.getSize(find.byType(AppearanceToggleButton));
+      expect(headerSize.width, greaterThanOrEqualTo(44));
+      expect(headerSize.height, greaterThanOrEqualTo(44));
+
+      await tester.tap(find.byTooltip('Switch to dark mode'));
+      await tester.pumpAndSettle();
+      expect(canvas().gradient!.colors, const [
+        Color(0xFF18283D),
+        Color(0xFF22384F),
+      ]);
+      expect(find.byTooltip('Switch to light mode'), findsOneWidget);
+      expect(
+        tester
+            .widget<ProgressHeroCard>(find.byType(ProgressHeroCard))
+            .currentXp,
+        hero.currentXp,
+      );
+      expect(
+        tester.widget<Text>(find.text('Student Example')).style,
+        nameStyle,
+      );
+      expect(
+        tester.widget<Text>(find.text("Today's lessons")).style,
+        headingStyle,
+      );
+      expect(
+        tester
+            .widgetList<SoftPanel>(find.byType(SoftPanel))
+            .map((panel) => [panel.colors, panel.padding, panel.solid])
+            .toList(),
+        panels,
+      );
+      expect(Theme.of(tester.element(scaffold)).brightness, Brightness.light);
+      expect(find.text('554 / 6,000 XP'), findsOneWidget);
+      expect(find.text('20 / 200 XP'), findsOneWidget);
+      expect(api.dashboardLoads, 1);
+      expect(api.timetableLoads, 1);
+      expect(api.requestedMission, isNull);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byTooltip('Switch to light mode'));
+      await tester.pumpAndSettle();
+      expect(canvas(), lightCanvas);
+      expect(api.dashboardLoads, 1);
+      expect(api.timetableLoads, 1);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final width in [390.0, 768.0, 1440.0]) {
     testWidgets('permanent sessions and subject actions fit width $width', (
       tester,

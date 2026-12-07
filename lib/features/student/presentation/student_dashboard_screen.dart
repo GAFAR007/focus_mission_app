@@ -10,7 +10,8 @@
  * HOW:
  * Load existing dashboard and timetable data, render compact progress and
  * responsive subject cards, and keep both session containers visible even
- * without a schedule. Existing actions, helper and encouragement flows remain.
+ * without a schedule. Reuse the home canvas appearance control without changing
+ * card colours, loaded progress, actions, helper or encouragement flows.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
@@ -64,6 +65,20 @@ enum _StudentMissionType {
 }
 
 class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
+  Brightness? _homeAppearance;
+
+  void _toggleHomeAppearance() {
+    // WHY: Appearance changes only the canvas; preserve loaded missions, XP,
+    // scroll position and popup state rather than requesting fresh student data.
+    setState(() {
+      _homeAppearance =
+          (_homeAppearance ?? MediaQuery.platformBrightnessOf(context)) ==
+              Brightness.dark
+          ? Brightness.light
+          : Brightness.dark;
+    });
+  }
+
   late final FocusMissionApi _api;
   final AuthSessionStore _sessionStore = AuthSessionStore();
   static const String _shownSubjectBonusStorageKey =
@@ -167,6 +182,8 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
   @override
   Widget build(BuildContext context) {
     return FocusScaffold(
+      canvasBrightness:
+          _homeAppearance ?? MediaQuery.platformBrightnessOf(context),
       child: FutureBuilder<_StudentScreenData>(
         future: _future,
         builder: (context, snapshot) {
@@ -204,6 +221,13 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _ScreenHeader(
+                      appearanceAction: AppearanceToggleButton(
+                        isDark:
+                            (_homeAppearance ??
+                                MediaQuery.platformBrightnessOf(context)) ==
+                            Brightness.dark,
+                        onPressed: _toggleHomeAppearance,
+                      ),
                       title: 'Student View',
                       subtitle: 'Tiny wins, clear missions, calm progress.',
                       onBack: () => Navigator.of(context).pop(),
@@ -2094,6 +2118,7 @@ class _ErrorState extends StatelessWidget {
 
 class _ScreenHeader extends StatelessWidget {
   const _ScreenHeader({
+    required this.appearanceAction,
     required this.title,
     required this.subtitle,
     required this.onBack,
@@ -2102,6 +2127,7 @@ class _ScreenHeader extends StatelessWidget {
     required this.onProfileTap,
   });
 
+  final Widget appearanceAction;
   final String title;
   final String subtitle;
   final VoidCallback onBack;
@@ -2111,31 +2137,45 @@ class _ScreenHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        _RoundIconButton(icon: Icons.arrow_back_ios_new_rounded, onTap: onBack),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyMedium?.copyWith(color: AppPalette.textMuted),
-              ),
-            ],
+    // WHY: A fixed light header keeps navigation and text readable on either
+    // canvas while preserving the student dashboard's existing colour palette.
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Row(
+        children: [
+          _RoundIconButton(
+            icon: Icons.arrow_back_ios_new_rounded,
+            onTap: onBack,
           ),
-        ),
-        ProfileAvatarButton(
-          user: user,
-          onLogout: onLogout,
-          onTap: onProfileTap,
-        ),
-      ],
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodyMedium?.copyWith(color: AppPalette.textMuted),
+                ),
+              ],
+            ),
+          ),
+          appearanceAction,
+          const SizedBox(width: 8),
+          ProfileAvatarButton(
+            user: user,
+            onLogout: onLogout,
+            onTap: onProfileTap,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -2355,18 +2395,27 @@ class _SectionLead extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(title, style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 4),
-        Text(
-          subtitle,
-          style: Theme.of(
-            context,
-          ).textTheme.bodyMedium?.copyWith(color: AppPalette.textMuted),
-        ),
-      ],
+    // WHY: Keep heading colours fixed and legible when only the canvas changes.
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(color: AppPalette.textMuted),
+          ),
+        ],
+      ),
     );
   }
 }
