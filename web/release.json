@@ -1,6 +1,26 @@
 {
-  "version": "2.27.0",
+  "version": "2.28.0",
   "releases": [
+    {
+      "version": "2.28.0",
+      "previousVersion": "2.27.0",
+      "releasedAt": "2026-12-07T07:59:44.342Z",
+      "title": "Temporary teacher access",
+      "changes": {
+        "new": [
+          "Open a temporary teacher workspace from the student dashboard using teacher email and password.",
+          "Find same-school teachers by typing the start of their name or email."
+        ],
+        "improved": [
+          "Return to the student when temporary teacher access closes, keeping the student signed in."
+        ],
+        "fixed": []
+      },
+      "source": {
+        "frontend": "22c5a5834461d61be02300384cf915005dbb4576",
+        "backend": "b9c9c94fe55a064d1ad8f15620a407003eeabf6f"
+      }
+    },
     {
       "version": "2.27.0",
       "previousVersion": "2.26.0",
