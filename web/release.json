@@ -1,6 +1,26 @@
 {
-  "version": "2.28.0",
+  "version": "2.29.0",
   "releases": [
+    {
+      "version": "2.29.0",
+      "previousVersion": "2.28.0",
+      "releasedAt": "2026-12-07T15:39:09.104Z",
+      "title": "A little Christmas cheer",
+      "changes": {
+        "new": [
+          "December student-home decorations include gentle snow, ringing bells, disappearing trees and gifts with kind messages.",
+          "Santa clears snow along the bottom of the student homepage."
+        ],
+        "improved": [
+          "Pause seasonal motion or use system reduced-motion settings. Learning cards and student progress stay unchanged."
+        ],
+        "fixed": []
+      },
+      "source": {
+        "frontend": "dc5d2dcb247c52c445816a88c5f2ebff2f04fed3",
+        "backend": "53153869b536bf4471de59ff1f6f2dd9b0bbef07"
+      }
+    },
     {
       "version": "2.28.0",
       "previousVersion": "2.27.0",
