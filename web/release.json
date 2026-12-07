@@ -1,6 +1,27 @@
 {
-  "version": "2.25.2",
+  "version": "2.26.0",
   "releases": [
+    {
+      "version": "2.26.0",
+      "previousVersion": "2.25.2",
+      "releasedAt": "2026-12-07T06:25:23.470Z",
+      "title": "Teacher home appearance",
+      "changes": {
+        "new": [
+          "Switch the teacher home page between light and dark backgrounds using the sun and moon button."
+        ],
+        "improved": [
+          "Keep home cards, controls and accent colours consistent in either appearance."
+        ],
+        "fixed": [
+          "Long timetable labels wrap inside their cards on phones."
+        ]
+      },
+      "source": {
+        "frontend": "1f1cb640b4420740225c4ee995cc4576054180d0",
+        "backend": "58cc87ca8f0cd22de16c553995cb16abfad7456c"
+      }
+    },
     {
       "version": "2.25.2",
       "previousVersion": "2.25.1",
