@@ -28,6 +28,8 @@ import 'package:focus_mission_app/features/teacher/models/standalone_paper_model
 import 'package:focus_mission_app/shared/models/focus_mission_models.dart';
 import 'package:focus_mission_app/shared/widgets/notification_panel.dart';
 import 'package:focus_mission_app/shared/widgets/avatar_badge.dart';
+import 'package:focus_mission_app/shared/widgets/focus_scaffold.dart';
+import 'package:focus_mission_app/shared/widgets/soft_panel.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -290,6 +292,7 @@ class _ControlledTeacherWorkspaceApi extends FocusMissionApi {
   });
 
   final bool scheduled;
+  int workspaceLoads = 0;
 
   final List<Map<String, dynamic>> certifications;
 
@@ -304,6 +307,7 @@ class _ControlledTeacherWorkspaceApi extends FocusMissionApi {
     String dateKey = '',
     bool includeSupplementalData = true,
   }) async {
+    workspaceLoads++;
     return _essentialWorkspace(
       (selectedStudentId ?? '').trim(),
       certifications: certifications,
@@ -574,6 +578,70 @@ Future<void> _revealRosterControl(WidgetTester tester, Finder target) async {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  for (final width in [420.0, 1440.0]) {
+    testWidgets(
+      'home appearance preserves content and loaded learner at $width',
+      (tester) async {
+        final api = _ControlledTeacherWorkspaceApi();
+        await _pumpTeacherScreen(tester, api);
+        await tester.binding.setSurfaceSize(Size(width, 1800));
+        api.supplementalByStudent['student-a']!.complete(
+          _supplementalFor('student-a', 'Ready'),
+        );
+        await tester.pumpAndSettle();
+        final loads = api.workspaceLoads;
+        final panels = tester
+            .widgetList<SoftPanel>(find.byType(SoftPanel))
+            .toList();
+        List<Color> canvas() {
+          final container = find
+              .descendant(
+                of: find.byType(FocusScaffold).first,
+                matching: find.byWidgetPredicate(
+                  (widget) =>
+                      widget is Container &&
+                      widget.decoration is BoxDecoration &&
+                      (widget.decoration as BoxDecoration).gradient != null,
+                ),
+              )
+              .first;
+          return ((tester.widget<Container>(container).decoration
+                          as BoxDecoration)
+                      .gradient
+                  as LinearGradient)
+              .colors;
+        }
+
+        final lightCanvas = canvas();
+        await tester.tap(find.byTooltip('Switch to dark mode'));
+        await tester.pumpAndSettle();
+        expect(canvas(), [const Color(0xFF18283D), const Color(0xFF22384F)]);
+        expect(find.byTooltip('Switch to light mode'), findsOneWidget);
+        expect(find.text('Student Alpha'), findsWidgets);
+        expect(api.workspaceLoads, loads);
+        final darkPanels = tester
+            .widgetList<SoftPanel>(find.byType(SoftPanel))
+            .toList();
+        expect(darkPanels.length, panels.length);
+        for (var i = 0; i < panels.length; i++) {
+          expect(darkPanels[i].colors, panels[i].colors);
+          expect(darkPanels[i].padding, panels[i].padding);
+        }
+        expect(
+          Theme.of(
+            tester.element(find.byType(AppearanceToggleButton)),
+          ).brightness,
+          Brightness.light,
+        );
+        await tester.tap(find.byTooltip('Switch to light mode'));
+        await tester.pumpAndSettle();
+        expect(canvas(), lightCanvas);
+        expect(api.workspaceLoads, loads);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   for (final width in [320.0, 1440.0]) {
     testWidgets(
       'marked download requires unit and half-term and resets term for a new year at $width',

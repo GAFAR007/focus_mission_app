@@ -8,6 +8,7 @@
  * HOW:
  * Wrap the child in a scaffold, paint the shared background gradient, and add
  * soft bubble accents behind the content, with a compact release-history footer.
+ * An optional canvas appearance changes only the background of existing dashboards.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
@@ -18,18 +19,26 @@ import '../../core/theme/app_theme.dart';
 import 'release_history_button.dart';
 
 class FocusScaffold extends StatelessWidget {
-  const FocusScaffold({super.key, required this.child, this.onBack});
+  const FocusScaffold({
+    super.key,
+    required this.child,
+    this.onBack,
+    this.canvasBrightness,
+  });
 
   final Widget child;
   final VoidCallback? onBack;
+  final Brightness? canvasBrightness;
 
   @override
   Widget build(BuildContext context) {
-    final dark =
-        Theme.of(context).extension<LearningWorkspaceStyle>() != null &&
-        LearningColors.isDark(context);
     final learning =
         Theme.of(context).extension<LearningWorkspaceStyle>() != null;
+    // WHY: Home can share the assessment canvas without changing its theme,
+    // card colours, type sizes, controls or decorative bubble positions.
+    final dark = canvasBrightness != null
+        ? canvasBrightness == Brightness.dark
+        : learning && LearningColors.isDark(context);
     return Scaffold(
       appBar: learning
           ? PreferredSize(
@@ -194,19 +203,44 @@ class LearningBrandBar extends StatelessWidget {
           Text(detail, style: Theme.of(context).textTheme.bodyMedium),
           const Spacer(),
         ],
-        IconButton.outlined(
+        AppearanceToggleButton(
           tooltip: 'Switch theme',
+          isDark: LearningColors.isDark(context),
           onPressed: () => context
               .findAncestorStateOfType<_LearningWorkspaceState>()
               ?.toggle(),
-          icon: Icon(
-            LearningColors.isDark(context)
-                ? Icons.light_mode_outlined
-                : Icons.dark_mode_outlined,
-            size: 19,
-          ),
         ),
       ],
+    ),
+  );
+}
+
+/// Shared appearance control for learning screens and the teacher home canvas.
+class AppearanceToggleButton extends StatelessWidget {
+  const AppearanceToggleButton({
+    super.key,
+    required this.isDark,
+    required this.onPressed,
+    this.tooltip,
+  });
+
+  final String? tooltip;
+  final bool isDark;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton.outlined(
+    tooltip:
+        tooltip ?? (isDark ? 'Switch to light mode' : 'Switch to dark mode'),
+    onPressed: onPressed,
+    style: IconButton.styleFrom(
+      minimumSize: const Size(44, 44),
+      backgroundColor: LearningColors.surface(context),
+      foregroundColor: LearningColors.ink(context),
+    ),
+    icon: Icon(
+      isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+      size: 19,
     ),
   );
 }

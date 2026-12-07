@@ -697,11 +697,15 @@ class _InfoPill extends StatelessWidget {
         children: [
           Icon(icon, size: 18, color: AppPalette.textMuted),
           const SizedBox(width: 8),
-          Text(
-            label,
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(color: AppPalette.navy),
+          // WHY: Long subject and room summaries must wrap within the home
+          // calendar on phones instead of extending beyond the light pill.
+          Flexible(
+            child: Text(
+              label,
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: AppPalette.navy),
+            ),
           ),
         ],
       ),

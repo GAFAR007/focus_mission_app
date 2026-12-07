@@ -21,6 +21,7 @@
  * and PDF ZIP of current Task Focus reports and evidence grouped by unit.
  * Teacher list buttons use saved-work dates and the school’s configured half-terms.
  * Task Focus ZIP selection uses school-configured half-terms and marked work.
+ * A local appearance toggle changes the home canvas while preserving dashboard colours.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
@@ -109,6 +110,26 @@ class TeacherSessionScreen extends StatefulWidget {
 }
 
 class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
+  Brightness? _homeAppearance;
+
+  void _toggleHomeAppearance() {
+    // WHY: Rebuild presentation only; keep the selected learner, unsaved lesson
+    // notes and loaded workspace intact when changing the background.
+    setState(() {
+      _homeAppearance =
+          (_homeAppearance ?? MediaQuery.platformBrightnessOf(context)) ==
+              Brightness.dark
+          ? Brightness.light
+          : Brightness.dark;
+    });
+  }
+
+  Widget get _appearanceAction => AppearanceToggleButton(
+    isDark:
+        (_homeAppearance ?? MediaQuery.platformBrightnessOf(context)) ==
+        Brightness.dark,
+    onPressed: _toggleHomeAppearance,
+  );
   late final FocusMissionApi _api;
   final AuthSessionStore _sessionStore = AuthSessionStore();
   final GlobalKey<FormState> _createStudentFormKey = GlobalKey<FormState>();
@@ -476,6 +497,8 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
   @override
   Widget build(BuildContext context) {
     return FocusScaffold(
+      canvasBrightness:
+          _homeAppearance ?? MediaQuery.platformBrightnessOf(context),
       child: FutureBuilder<TeacherWorkspaceData>(
         future: _future,
         builder: (context, snapshot) {
@@ -496,6 +519,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                       user: _session.user,
                       onLogout: _signOut,
                       onProfileTap: _openProfile,
+                      appearanceAction: _appearanceAction,
                     ),
                     const SizedBox(height: AppSpacing.section),
                     SoftPanel(
@@ -701,6 +725,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                   user: _session.user,
                   onLogout: _signOut,
                   onProfileTap: _openProfile,
+                  appearanceAction: _appearanceAction,
                 ),
                 const SizedBox(height: AppSpacing.section),
                 _StudentContextCard(
@@ -4562,6 +4587,7 @@ class _Header extends StatelessWidget {
     required this.user,
     required this.onLogout,
     required this.onProfileTap,
+    required this.appearanceAction,
   });
 
   final VoidCallback onBack;
@@ -4569,22 +4595,34 @@ class _Header extends StatelessWidget {
   final AppUser user;
   final VoidCallback onLogout;
   final VoidCallback onProfileTap;
+  final Widget appearanceAction;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        _HeaderButton(icon: Icons.arrow_back_ios_new_rounded, onTap: onBack),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Text(title, style: Theme.of(context).textTheme.titleLarge),
-        ),
-        ProfileAvatarButton(
-          user: user,
-          onLogout: onLogout,
-          onTap: onProfileTap,
-        ),
-      ],
+    // WHY: A stable light header keeps identity and navigation readable on
+    // either canvas, like Tests & Exams, without restyling the dashboard.
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Row(
+        children: [
+          _HeaderButton(icon: Icons.arrow_back_ios_new_rounded, onTap: onBack),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+          ),
+          appearanceAction,
+          const SizedBox(width: 8),
+          ProfileAvatarButton(
+            user: user,
+            onLogout: onLogout,
+            onTap: onProfileTap,
+          ),
+        ],
+      ),
     );
   }
 }
