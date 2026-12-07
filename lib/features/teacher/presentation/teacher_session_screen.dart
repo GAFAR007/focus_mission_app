@@ -22,6 +22,7 @@
  * Teacher list buttons use saved-work dates and the school’s configured half-terms.
  * Task Focus ZIP selection uses school-configured half-terms and marked work.
  * A local appearance toggle changes the home canvas while preserving dashboard colours.
+ * Temporary student-device access skips session persistence and pops on sign-out.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
@@ -100,10 +101,16 @@ String _formatTeacherMissionDate(String? value) {
 }
 
 class TeacherSessionScreen extends StatefulWidget {
-  const TeacherSessionScreen({super.key, required this.session, this.api});
+  const TeacherSessionScreen({
+    super.key,
+    required this.session,
+    this.api,
+    this.persistSession = true,
+  });
 
   final AuthSession session;
   final FocusMissionApi? api;
+  final bool persistSession;
 
   @override
   State<TeacherSessionScreen> createState() => _TeacherSessionScreenState();
@@ -206,6 +213,8 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
   }
 
   Future<void> _persistSessionSnapshot() async {
+    // WHY: Temporary teacher access must preserve the student login on disk.
+    if (!widget.persistSession) return;
     try {
       await _sessionStore.saveSession(_session);
     } catch (_) {}
@@ -2058,13 +2067,19 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
     }
 
     final nextSession = _session.copyWith(user: updatedUser);
-    await _sessionStore.saveSession(nextSession);
+    // WHY: Profile changes update temporary memory without remembering staff access.
+    if (widget.persistSession) await _sessionStore.saveSession(nextSession);
     setState(() {
       _session = nextSession;
     });
   }
 
   Future<void> _signOut() async {
+    // WHY: Closing temporary access returns to the existing student route.
+    if (!widget.persistSession) {
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
     await _sessionStore.clearSession();
     if (!mounted) {
       return;

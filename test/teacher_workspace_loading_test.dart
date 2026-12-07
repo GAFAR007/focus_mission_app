@@ -578,6 +578,55 @@ Future<void> _revealRosterControl(WidgetTester tester, Finder target) async {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets(
+    'temporary teacher logout returns without replacing student login',
+    (tester) async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('focusMission.authToken', 'saved-student-token');
+      await prefs.setString(
+        'focusMission.authUser',
+        '{"id":"student","role":"student"}',
+      );
+      final api = _ControlledTeacherWorkspaceApi();
+      await tester.binding.setSurfaceSize(const Size(1440, 1800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => TeacherSessionScreen(
+                      session: _session,
+                      api: api,
+                      persistSession: false,
+                    ),
+                  ),
+                ),
+                child: const Text('Student home'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Student home'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(TeacherSessionScreen), findsOneWidget);
+      expect(prefs.getString('focusMission.authToken'), 'saved-student-token');
+      await tester.tap(find.byIcon(Icons.logout_rounded).first);
+      await tester.pumpAndSettle();
+      expect(find.text('Student home'), findsOneWidget);
+      expect(prefs.getString('focusMission.authToken'), 'saved-student-token');
+      expect(
+        prefs.getString('focusMission.authUser'),
+        '{"id":"student","role":"student"}',
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
   for (final width in [420.0, 1440.0]) {
     testWidgets(
       'home appearance preserves content and loaded learner at $width',

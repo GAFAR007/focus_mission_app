@@ -12,6 +12,8 @@
  * responsive subject cards, and keep both session containers visible even
  * without a schedule. Reuse the home canvas appearance control without changing
  * card colours, loaded progress, actions, helper or encouragement flows.
+ * A compact teacher switch pushes temporary authenticated access above the
+ * student route and refreshes student data on return without saving staff login.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
@@ -33,6 +35,8 @@ import '../../../shared/widgets/profile_sheet.dart';
 import '../../../shared/widgets/progress_hero_card.dart';
 import '../../../shared/widgets/soft_panel.dart';
 import '../../auth/presentation/role_selection_screen.dart';
+import '../../auth/presentation/teacher_switch_sheet.dart';
+import '../../teacher/presentation/teacher_session_screen.dart';
 import 'flexible_learning_helper_sheet.dart';
 import 'mission_play_screen.dart';
 import 'standalone_paper_play_screen.dart';
@@ -142,6 +146,26 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
     );
   }
 
+  Future<void> _switchToTeacher() async {
+    final teacherSession = await showTeacherSwitchSheet(
+      context,
+      studentSession: _session,
+      api: _api,
+    );
+    if (!mounted || teacherSession == null) return;
+    // WHY: Push a temporary route so the student's identity and page survive.
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => TeacherSessionScreen(
+          session: teacherSession,
+          api: _api,
+          persistSession: false,
+        ),
+      ),
+    );
+    if (mounted) _refreshData();
+  }
+
   void _refreshData() {
     setState(() {
       _subjectReportCache.clear();
@@ -239,6 +263,24 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                       ),
                     ),
                     const SizedBox(height: AppSpacing.section),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Card(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: TextButton.icon(
+                          onPressed: _switchToTeacher,
+                          icon: const Icon(Icons.switch_account_rounded),
+                          label: const Text('Switch to teacher'),
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(0, 48),
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     ProgressHeroCard(
                       name: _session.user.name,
                       streakLabel: _journeyLabel(data.dashboard.student),

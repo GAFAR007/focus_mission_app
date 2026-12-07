@@ -253,6 +253,30 @@ Future<void> _pump(
 }
 
 void main() {
+  testWidgets(
+    'teacher switch opens a compact login and cancellation retains student',
+    (tester) async {
+      final api = _StudentApi();
+      await _pump(tester, width: 390, api: api);
+      final initialLoads = api.dashboardLoads;
+      await tester.tap(find.text('Switch to teacher'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('teacher_switch_email')), findsOneWidget);
+      expect(find.byKey(const Key('teacher_switch_password')), findsOneWidget);
+      expect(find.text('School access code'), findsNothing);
+      await tester.tap(find.byTooltip('Close teacher sign-in'));
+      await tester.pumpAndSettle();
+      expect(find.byType(StudentDashboardScreen), findsOneWidget);
+      expect(api.dashboardLoads, initialLoads);
+      expect(
+        (await SharedPreferences.getInstance()).getString(
+          'focusMission.authToken',
+        ),
+        _session.token,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
   for (final width in [390.0, 1440.0]) {
     testWidgets('student appearance changes only the canvas at $width', (
       tester,

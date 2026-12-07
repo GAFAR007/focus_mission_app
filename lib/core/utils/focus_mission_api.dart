@@ -9,7 +9,8 @@
  * HOW:
  * Send authenticated JSON requests to the Express API and decode the responses
  * into typed frontend models. School calendars and marked-work archives retain
- * server-owned dates, revisions and exact download filenames.
+ * server-owned dates, revisions and exact download filenames. Teacher-switch
+ * requests retain the authenticated student token until teacher credentials pass.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
@@ -111,6 +112,38 @@ class FocusMissionApi {
       body: {'email': email, 'password': password},
     );
 
+    return AuthSession.fromJson(json);
+  }
+
+  Future<List<DemoAccount>> findTeacherSwitchAccounts({
+    required String studentToken,
+    required String query,
+  }) async {
+    final json = await _requestJson(
+      'GET',
+      '/auth/teacher-switch/accounts?query=${Uri.encodeQueryComponent(query)}',
+      token: studentToken,
+    );
+    return (json['accounts'] as List<dynamic>? ?? const [])
+        .map(
+          (item) => DemoAccount.fromJson(
+            (item as Map<dynamic, dynamic>).cast<String, dynamic>(),
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  Future<AuthSession> switchToTeacher({
+    required String studentToken,
+    required String email,
+    required String password,
+  }) async {
+    final json = await _requestJson(
+      'POST',
+      '/auth/teacher-switch/login',
+      token: studentToken,
+      body: {'email': email, 'password': password},
+    );
     return AuthSession.fromJson(json);
   }
 
