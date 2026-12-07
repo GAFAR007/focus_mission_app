@@ -233,6 +233,10 @@ Future<void> _pump(
   double width = 1440,
   _StudentApi? api,
 }) async {
+  // WHY: Dashboard route tests use the same stable canvas as reduced-motion users.
+  tester.platformDispatcher.accessibilityFeaturesTestValue =
+      FakeAccessibilityFeatures(disableAnimations: true);
+  addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
   SharedPreferences.setMockInitialValues({
     'shown_student_dashboard_welcome_keys_v1': ['student:2026-09-27'],
   });

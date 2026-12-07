@@ -14,6 +14,7 @@
  * card colours, loaded progress, actions, helper or encouragement flows.
  * A compact teacher switch pushes temporary authenticated access above the
  * student route and refreshes student data on return without saving staff login.
+ * December decorations wrap presentation only; missions and progress stay unchanged.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
@@ -42,6 +43,7 @@ import 'mission_play_screen.dart';
 import 'standalone_paper_play_screen.dart';
 import 'student_result_report_screen.dart';
 import 'student_subject_report_screen.dart';
+import 'student_christmas_decorations.dart';
 
 class StudentDashboardScreen extends StatefulWidget {
   const StudentDashboardScreen({super.key, required this.session, this.api});
@@ -231,395 +233,403 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
           _maybeShowSubjectCompletionBonus(data.dashboard.dailyXp);
           _maybeShowDailyWelcome(data, mySubjects);
 
-          return Stack(
-            children: [
-              SingleChildScrollView(
-                controller: _scrollController,
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.screen,
-                  AppSpacing.screen,
-                  AppSpacing.screen,
-                  120,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _ScreenHeader(
-                      appearanceAction: AppearanceToggleButton(
-                        isDark:
-                            (_homeAppearance ??
-                                MediaQuery.platformBrightnessOf(context)) ==
-                            Brightness.dark,
-                        onPressed: _toggleHomeAppearance,
-                      ),
-                      title: 'Student View',
-                      subtitle: 'Tiny wins, clear missions, calm progress.',
-                      onBack: () => Navigator.of(context).pop(),
-                      user: _session.user,
-                      onLogout: _signOut,
-                      onProfileTap: () => _openProfile(
-                        data.dashboard.student.xp,
-                        data.dashboard.xpAchievements,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.section),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Card(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(20),
+          return StudentChristmasDecorations(
+            builder: (context, christmasOrnaments, santa) => Stack(
+              children: [
+                SingleChildScrollView(
+                  controller: _scrollController,
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.screen,
+                    AppSpacing.screen,
+                    AppSpacing.screen,
+                    120,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _ScreenHeader(
+                        appearanceAction: AppearanceToggleButton(
+                          isDark:
+                              (_homeAppearance ??
+                                  MediaQuery.platformBrightnessOf(context)) ==
+                              Brightness.dark,
+                          onPressed: _toggleHomeAppearance,
                         ),
-                        child: TextButton.icon(
-                          onPressed: _switchToTeacher,
-                          icon: const Icon(Icons.switch_account_rounded),
-                          label: const Text('Switch to teacher'),
-                          style: TextButton.styleFrom(
-                            minimumSize: const Size(0, 48),
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                          ),
+                        title: 'Student View',
+                        subtitle: 'Tiny wins, clear missions, calm progress.',
+                        onBack: () => Navigator.of(context).pop(),
+                        user: _session.user,
+                        onLogout: _signOut,
+                        onProfileTap: () => _openProfile(
+                          data.dashboard.student.xp,
+                          data.dashboard.xpAchievements,
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    ProgressHeroCard(
-                      name: _session.user.name,
-                      streakLabel: _journeyLabel(data.dashboard.student),
-                      currentXp: data.dashboard.student.xp,
-                      goalXp: XpJourney.goalXp,
-                      showXpJourney: true,
-                      xpAchievements: data.dashboard.xpAchievements,
-                      onLeaderboard: () => showXpLeaderboard(
-                        context,
-                        api: _api,
-                        token: _session.token,
-                      ),
-                      trailingIcon: Icons.emoji_events_rounded,
-                      avatarUrl: _session.user.avatar,
-                      titleBadge:
-                          data.dashboard.assignedMissions.any(
-                            (m) => !m.isAssignmentLocked,
-                          )
-                          ? 'Work ready'
-                          : _heroTitleBadge(today),
-                      highlightMessage: _heroHighlightMessage(data, today),
-                      statBadges: <String>[
-                        '${mySubjects.length} subjects',
-                        '${data.dashboard.dailyXp.totalXp}/${data.dashboard.dailyXp.totalXpCap} XP today',
-                        '${_averageFocus(data.dashboard.recentSessions)}% focus average',
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.item),
-                    _DailyXpPanel(summary: data.dashboard.dailyXp),
-                    const SizedBox(height: AppSpacing.item),
-                    PongDashboardCard(token: _session.token),
-                    const SizedBox(height: AppSpacing.section),
-                    KeyedSubtree(
-                      key: _todaySectionKey,
-                      child: _SectionLead(
-                        title: "Today's lessons",
-                        subtitle: today == null
-                            ? 'No lessons scheduled today. Your available missions stay below.'
-                            : '${today.day} · Your scheduled morning and afternoon lessons.',
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.item),
-                    // WHY: Empty session slots are still part of the day. Keep
-                    // both visible; scheduled lessons retain their existing picker.
-                    _StudentCardGrid(
-                      maxColumns: 2,
-                      minCardWidth: 350,
-                      children: [
-                        if (today != null)
-                          MissionCard(
-                            title: 'Morning session',
-                            subtitle: _missionSubtitle(
-                              today.morningMission.name,
-                              today.room,
-                              today.morningTeacher?.name,
-                            ),
-                            actionLabel: 'Start Mission',
-                            icon: Icons.computer_rounded,
-                            colors: AppPalette.studentGradient,
-                            eyebrow: 'Warm-up mode',
-                            toneMessage:
-                                'Start light, build rhythm, keep your brain comfy.',
-                            featurePills: <String>[
-                              today.morningMission.name,
-                              today.room,
-                            ],
-                            onPressed: () => _startMissionWithChoice(
-                              lessonDate: data.dashboard.dailyXp.dateKey,
-                              studentId: data.dashboard.student.id,
-                              subjectId: today.morningMission.id,
-                              sessionType: 'morning',
-                              subjectName: today.morningMission.name,
-                            ),
-                          )
-                        else
-                          const _EmptySessionCard(
-                            title: 'Morning session',
-                            icon: Icons.wb_sunny_outlined,
-                          ),
-                        if (today != null)
-                          MissionCard(
-                            title: 'Afternoon session',
-                            subtitle: _missionSubtitle(
-                              today.afternoonMission.name,
-                              today.room,
-                              today.afternoonTeacher?.name,
-                            ),
-                            actionLabel: 'Start Mission',
-                            icon: Icons.account_balance_rounded,
-                            colors: const [
-                              AppPalette.primaryBlue,
-                              AppPalette.sun,
-                            ],
-                            eyebrow: 'Round two',
-                            toneMessage:
-                                'Steady beats speedy. One focused run is enough.',
-                            featurePills: <String>[
-                              today.afternoonMission.name,
-                              today.room,
-                            ],
-                            onPressed: () => _startMissionWithChoice(
-                              lessonDate: data.dashboard.dailyXp.dateKey,
-                              studentId: data.dashboard.student.id,
-                              subjectId: today.afternoonMission.id,
-                              sessionType: 'afternoon',
-                              subjectName: today.afternoonMission.name,
-                            ),
-                          )
-                        else
-                          const _EmptySessionCard(
-                            title: 'Afternoon session',
-                            icon: Icons.wb_twilight_rounded,
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.section),
-                    _SectionLead(
-                      title: 'Available Missions',
-                      subtitle:
-                          '${data.dashboard.assignedMissions.where((m) => !m.isAssignmentLocked).length} remaining · Available every day until completed.',
-                    ),
-                    const SizedBox(height: AppSpacing.item),
-                    _AvailableMissionSummary(
-                      missions: data.dashboard.assignedMissions,
-                      onOpenSubject: (subjectId) {
-                        final missions = data.dashboard.assignedMissions
-                            .where(
-                              (m) =>
-                                  !m.isAssignmentLocked &&
-                                  (subjectId == null ||
-                                      m.subject?.id == subjectId),
-                            )
-                            .toList();
-                        _openMissionPanel(
-                          subjectId == null
-                              ? 'Available Missions'
-                              : '${missions.first.subject?.name ?? 'Subject'} · Available missions',
-                          missions,
-                        );
-                      },
-                    ),
-                    if (data.dashboard.todayStandalonePapers.isNotEmpty) ...[
                       const SizedBox(height: AppSpacing.section),
-                      const _SectionLead(
-                        title: 'Today Tests And Exams',
-                        subtitle:
-                            'These stay separate from missions and open in their own timed paper runner.',
-                      ),
-                      const SizedBox(height: AppSpacing.item),
-                      ...data.dashboard.todayStandalonePapers.map(
-                        (paper) => Padding(
-                          padding: const EdgeInsets.only(
-                            bottom: AppSpacing.item,
+                      christmasOrnaments,
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Card(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(20),
                           ),
-                          child: MissionCard(
-                            title: paper.title,
-                            subtitle:
-                                '${paper.subject?.name ?? 'Subject'} · ${_standaloneSessionLabel(paper.sessionType)} · ${paper.durationMinutes <= 0 ? 'No timer' : '${paper.durationMinutes} min'}',
-                            actionLabel: _standaloneActionLabel(paper),
-                            icon: paper.isExam
-                                ? Icons.fact_check_rounded
-                                : Icons.quiz_rounded,
-                            colors: paper.isExam
-                                ? const [Color(0xFFF0B45D), Color(0xFFE58E3F)]
-                                : const [
-                                    AppPalette.primaryBlue,
-                                    AppPalette.aqua,
-                                  ],
-                            eyebrow: paper.isExam ? 'Exam mode' : 'Test mode',
-                            toneMessage: paper.latestSession?.isActive == true
-                                ? 'Pick up where you left off. Your timer keeps running.'
-                                : paper.latestSession?.isLocked == true
-                                ? 'This paper is locked right now. Open it to see what happened.'
-                                : 'One question at a time, with your progress saved as you go.',
-                            featurePills: <String>[
-                              _standaloneStatusLabel(
-                                paper.latestSession?.status ?? 'ready',
+                          child: TextButton.icon(
+                            onPressed: _switchToTeacher,
+                            icon: const Icon(Icons.switch_account_rounded),
+                            label: const Text('Switch to teacher'),
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(0, 48),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
                               ),
-                              if ((paper.latestSession?.warningCount ?? 0) > 0)
-                                'Warnings ${paper.latestSession!.warningCount}',
-                            ],
-                            onPressed: () => _openStandalonePaper(paper),
+                            ),
                           ),
                         ),
                       ),
-                    ],
-                    const SizedBox(height: AppSpacing.section),
-                    const _SectionLead(
-                      title: 'This week',
-                      subtitle: 'Your focus, XP and recent sessions.',
-                    ),
-                    const SizedBox(height: AppSpacing.item),
-                    SoftPanel(
-                      solid: true,
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 12,
-                        horizontal: 4,
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _WeeklyStat(
-                            value:
-                                '${_averageFocus(data.dashboard.recentSessions)}%',
-                            label: 'Focus score',
-                          ),
-                          _WeeklyStat(
-                            value: '${data.dashboard.student.xp}',
-                            label: 'XP total',
-                          ),
-                          _WeeklyStat(
-                            value: '${data.dashboard.recentSessions.length}',
-                            label: 'Recent sessions',
-                            divider: false,
-                          ),
+                      const SizedBox(height: 12),
+                      ProgressHeroCard(
+                        name: _session.user.name,
+                        streakLabel: _journeyLabel(data.dashboard.student),
+                        currentXp: data.dashboard.student.xp,
+                        goalXp: XpJourney.goalXp,
+                        showXpJourney: true,
+                        xpAchievements: data.dashboard.xpAchievements,
+                        onLeaderboard: () => showXpLeaderboard(
+                          context,
+                          api: _api,
+                          token: _session.token,
+                        ),
+                        trailingIcon: Icons.emoji_events_rounded,
+                        avatarUrl: _session.user.avatar,
+                        titleBadge:
+                            data.dashboard.assignedMissions.any(
+                              (m) => !m.isAssignmentLocked,
+                            )
+                            ? 'Work ready'
+                            : _heroTitleBadge(today),
+                        highlightMessage: _heroHighlightMessage(data, today),
+                        statBadges: <String>[
+                          '${mySubjects.length} subjects',
+                          '${data.dashboard.dailyXp.totalXp}/${data.dashboard.dailyXp.totalXpCap} XP today',
+                          '${_averageFocus(data.dashboard.recentSessions)}% focus average',
                         ],
                       ),
-                    ),
-                    const SizedBox(height: AppSpacing.section),
-                    const _SectionLead(
-                      title: 'My Subjects',
-                      subtitle:
-                          'Choose a task focus for assigned work, or open your progress report.',
-                    ),
-                    const SizedBox(height: AppSpacing.item),
-                    if (mySubjects.isEmpty)
-                      const SoftPanel(
-                        child: Text(
-                          'No subjects are linked to your timetable yet. Your teacher will add them soon.',
+                      const SizedBox(height: AppSpacing.item),
+                      _DailyXpPanel(summary: data.dashboard.dailyXp),
+                      const SizedBox(height: AppSpacing.item),
+                      PongDashboardCard(token: _session.token),
+                      const SizedBox(height: AppSpacing.section),
+                      KeyedSubtree(
+                        key: _todaySectionKey,
+                        child: _SectionLead(
+                          title: "Today's lessons",
+                          subtitle: today == null
+                              ? 'No lessons scheduled today. Your available missions stay below.'
+                              : '${today.day} · Your scheduled morning and afternoon lessons.',
                         ),
-                      )
-                    else
+                      ),
+                      const SizedBox(height: AppSpacing.item),
+                      // WHY: Empty session slots are still part of the day. Keep
+                      // both visible; scheduled lessons retain their existing picker.
                       _StudentCardGrid(
-                        maxColumns: 3,
-                        minCardWidth: 330,
-                        children: mySubjects
-                            .map(
-                              (subject) => _MySubjectCard(
-                                summary: subject,
-                                missions: data.dashboard.assignedMissions
-                                    .where(
-                                      (m) => m.subject?.id == subject.subjectId,
-                                    )
-                                    .toList(),
-                                onTaskFocus: (taskCode) => _openTaskFocus(
-                                  subject,
-                                  taskCode,
-                                  data.dashboard.assignedMissions,
-                                ),
-                                onTap: () => _openSubjectReport(subject),
-                                onOpenLatestResult: () =>
-                                    _openLatestSubjectResult(subject),
+                        maxColumns: 2,
+                        minCardWidth: 350,
+                        children: [
+                          if (today != null)
+                            MissionCard(
+                              title: 'Morning session',
+                              subtitle: _missionSubtitle(
+                                today.morningMission.name,
+                                today.room,
+                                today.morningTeacher?.name,
+                              ),
+                              actionLabel: 'Start Mission',
+                              icon: Icons.computer_rounded,
+                              colors: AppPalette.studentGradient,
+                              eyebrow: 'Warm-up mode',
+                              toneMessage:
+                                  'Start light, build rhythm, keep your brain comfy.',
+                              featurePills: <String>[
+                                today.morningMission.name,
+                                today.room,
+                              ],
+                              onPressed: () => _startMissionWithChoice(
+                                lessonDate: data.dashboard.dailyXp.dateKey,
+                                studentId: data.dashboard.student.id,
+                                subjectId: today.morningMission.id,
+                                sessionType: 'morning',
+                                subjectName: today.morningMission.name,
                               ),
                             )
-                            .toList(growable: false),
-                      ),
-                    const SizedBox(height: AppSpacing.section),
-                    const _SectionLead(
-                      title: 'Recent activity',
-                      subtitle:
-                          'These are your latest wins, kept short and easy to scan.',
-                    ),
-                    const SizedBox(height: AppSpacing.item),
-                    if (data.dashboard.recentSessions.isEmpty)
-                      const SoftPanel(
-                        solid: true,
-                        padding: EdgeInsets.all(AppSpacing.item),
-                        child: Text(
-                          'No completed sessions yet. Start the next mission and the board will start telling your story.',
-                        ),
-                      )
-                    else
-                      ...data.dashboard.recentSessions.map(
-                        (session) => Padding(
-                          padding: const EdgeInsets.only(
-                            bottom: AppSpacing.item,
-                          ),
-                          child: SoftPanel(
-                            solid: true,
-                            padding: const EdgeInsets.all(AppSpacing.item),
-                            colors: [
-                              Colors.white.withValues(alpha: 0.92),
-                              AppPalette.teacherGradient.last.withValues(
-                                alpha: 0.18,
+                          else
+                            const _EmptySessionCard(
+                              title: 'Morning session',
+                              icon: Icons.wb_sunny_outlined,
+                            ),
+                          if (today != null)
+                            MissionCard(
+                              title: 'Afternoon session',
+                              subtitle: _missionSubtitle(
+                                today.afternoonMission.name,
+                                today.room,
+                                today.afternoonTeacher?.name,
                               ),
-                            ],
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 36,
-                                  height: 36,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF218579),
-                                    borderRadius: BorderRadius.circular(16),
-                                  ),
-                                  child: const Icon(
-                                    Icons.check_rounded,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                                const SizedBox(width: AppSpacing.item),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        session.subjectName,
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.titleMedium,
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        '${session.sessionType} · ${session.completedQuestions} questions · ${session.focusScore}% focus',
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.bodyMedium,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const _MiniPill(label: 'Nice work'),
+                              actionLabel: 'Start Mission',
+                              icon: Icons.account_balance_rounded,
+                              colors: const [
+                                AppPalette.primaryBlue,
+                                AppPalette.sun,
                               ],
+                              eyebrow: 'Round two',
+                              toneMessage:
+                                  'Steady beats speedy. One focused run is enough.',
+                              featurePills: <String>[
+                                today.afternoonMission.name,
+                                today.room,
+                              ],
+                              onPressed: () => _startMissionWithChoice(
+                                lessonDate: data.dashboard.dailyXp.dateKey,
+                                studentId: data.dashboard.student.id,
+                                subjectId: today.afternoonMission.id,
+                                sessionType: 'afternoon',
+                                subjectName: today.afternoonMission.name,
+                              ),
+                            )
+                          else
+                            const _EmptySessionCard(
+                              title: 'Afternoon session',
+                              icon: Icons.wb_twilight_rounded,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.section),
+                      _SectionLead(
+                        title: 'Available Missions',
+                        subtitle:
+                            '${data.dashboard.assignedMissions.where((m) => !m.isAssignmentLocked).length} remaining · Available every day until completed.',
+                      ),
+                      const SizedBox(height: AppSpacing.item),
+                      _AvailableMissionSummary(
+                        missions: data.dashboard.assignedMissions,
+                        onOpenSubject: (subjectId) {
+                          final missions = data.dashboard.assignedMissions
+                              .where(
+                                (m) =>
+                                    !m.isAssignmentLocked &&
+                                    (subjectId == null ||
+                                        m.subject?.id == subjectId),
+                              )
+                              .toList();
+                          _openMissionPanel(
+                            subjectId == null
+                                ? 'Available Missions'
+                                : '${missions.first.subject?.name ?? 'Subject'} · Available missions',
+                            missions,
+                          );
+                        },
+                      ),
+                      if (data.dashboard.todayStandalonePapers.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.section),
+                        const _SectionLead(
+                          title: 'Today Tests And Exams',
+                          subtitle:
+                              'These stay separate from missions and open in their own timed paper runner.',
+                        ),
+                        const SizedBox(height: AppSpacing.item),
+                        ...data.dashboard.todayStandalonePapers.map(
+                          (paper) => Padding(
+                            padding: const EdgeInsets.only(
+                              bottom: AppSpacing.item,
+                            ),
+                            child: MissionCard(
+                              title: paper.title,
+                              subtitle:
+                                  '${paper.subject?.name ?? 'Subject'} · ${_standaloneSessionLabel(paper.sessionType)} · ${paper.durationMinutes <= 0 ? 'No timer' : '${paper.durationMinutes} min'}',
+                              actionLabel: _standaloneActionLabel(paper),
+                              icon: paper.isExam
+                                  ? Icons.fact_check_rounded
+                                  : Icons.quiz_rounded,
+                              colors: paper.isExam
+                                  ? const [Color(0xFFF0B45D), Color(0xFFE58E3F)]
+                                  : const [
+                                      AppPalette.primaryBlue,
+                                      AppPalette.aqua,
+                                    ],
+                              eyebrow: paper.isExam ? 'Exam mode' : 'Test mode',
+                              toneMessage: paper.latestSession?.isActive == true
+                                  ? 'Pick up where you left off. Your timer keeps running.'
+                                  : paper.latestSession?.isLocked == true
+                                  ? 'This paper is locked right now. Open it to see what happened.'
+                                  : 'One question at a time, with your progress saved as you go.',
+                              featurePills: <String>[
+                                _standaloneStatusLabel(
+                                  paper.latestSession?.status ?? 'ready',
+                                ),
+                                if ((paper.latestSession?.warningCount ?? 0) >
+                                    0)
+                                  'Warnings ${paper.latestSession!.warningCount}',
+                              ],
+                              onPressed: () => _openStandalonePaper(paper),
                             ),
                           ),
                         ),
+                      ],
+                      const SizedBox(height: AppSpacing.section),
+                      const _SectionLead(
+                        title: 'This week',
+                        subtitle: 'Your focus, XP and recent sessions.',
                       ),
-                  ],
+                      const SizedBox(height: AppSpacing.item),
+                      SoftPanel(
+                        solid: true,
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 12,
+                          horizontal: 4,
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _WeeklyStat(
+                              value:
+                                  '${_averageFocus(data.dashboard.recentSessions)}%',
+                              label: 'Focus score',
+                            ),
+                            _WeeklyStat(
+                              value: '${data.dashboard.student.xp}',
+                              label: 'XP total',
+                            ),
+                            _WeeklyStat(
+                              value: '${data.dashboard.recentSessions.length}',
+                              label: 'Recent sessions',
+                              divider: false,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.section),
+                      const _SectionLead(
+                        title: 'My Subjects',
+                        subtitle:
+                            'Choose a task focus for assigned work, or open your progress report.',
+                      ),
+                      const SizedBox(height: AppSpacing.item),
+                      if (mySubjects.isEmpty)
+                        const SoftPanel(
+                          child: Text(
+                            'No subjects are linked to your timetable yet. Your teacher will add them soon.',
+                          ),
+                        )
+                      else
+                        _StudentCardGrid(
+                          maxColumns: 3,
+                          minCardWidth: 330,
+                          children: mySubjects
+                              .map(
+                                (subject) => _MySubjectCard(
+                                  summary: subject,
+                                  missions: data.dashboard.assignedMissions
+                                      .where(
+                                        (m) =>
+                                            m.subject?.id == subject.subjectId,
+                                      )
+                                      .toList(),
+                                  onTaskFocus: (taskCode) => _openTaskFocus(
+                                    subject,
+                                    taskCode,
+                                    data.dashboard.assignedMissions,
+                                  ),
+                                  onTap: () => _openSubjectReport(subject),
+                                  onOpenLatestResult: () =>
+                                      _openLatestSubjectResult(subject),
+                                ),
+                              )
+                              .toList(growable: false),
+                        ),
+                      const SizedBox(height: AppSpacing.section),
+                      const _SectionLead(
+                        title: 'Recent activity',
+                        subtitle:
+                            'These are your latest wins, kept short and easy to scan.',
+                      ),
+                      const SizedBox(height: AppSpacing.item),
+                      if (data.dashboard.recentSessions.isEmpty)
+                        const SoftPanel(
+                          solid: true,
+                          padding: EdgeInsets.all(AppSpacing.item),
+                          child: Text(
+                            'No completed sessions yet. Start the next mission and the board will start telling your story.',
+                          ),
+                        )
+                      else
+                        ...data.dashboard.recentSessions.map(
+                          (session) => Padding(
+                            padding: const EdgeInsets.only(
+                              bottom: AppSpacing.item,
+                            ),
+                            child: SoftPanel(
+                              solid: true,
+                              padding: const EdgeInsets.all(AppSpacing.item),
+                              colors: [
+                                Colors.white.withValues(alpha: 0.92),
+                                AppPalette.teacherGradient.last.withValues(
+                                  alpha: 0.18,
+                                ),
+                              ],
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 36,
+                                    height: 36,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF218579),
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                    child: const Icon(
+                                      Icons.check_rounded,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.item),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          session.subjectName,
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.titleMedium,
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          '${session.sessionType} · ${session.completedQuestions} questions · ${session.focusScore}% focus',
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.bodyMedium,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const _MiniPill(label: 'Nice work'),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      santa,
+                    ],
+                  ),
                 ),
-              ),
-              Positioned(
-                right: AppSpacing.screen,
-                bottom: AppSpacing.screen,
-                child: _HelperBubbleButton(
-                  onTap: () => _openHelper(data, mySubjects),
+                Positioned(
+                  right: AppSpacing.screen,
+                  bottom: AppSpacing.screen,
+                  child: _HelperBubbleButton(
+                    onTap: () => _openHelper(data, mySubjects),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           );
         },
       ),
