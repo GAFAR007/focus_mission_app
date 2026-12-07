@@ -1,6 +1,25 @@
 {
-  "version": "2.26.0",
+  "version": "2.27.0",
   "releases": [
+    {
+      "version": "2.27.0",
+      "previousVersion": "2.26.0",
+      "releasedAt": "2026-12-07T06:49:56.481Z",
+      "title": "Student home appearance",
+      "changes": {
+        "new": [
+          "Switch the student home background between light and dark using the sun and moon button."
+        ],
+        "improved": [
+          "Keep student cards, progress colours and controls consistent in either appearance."
+        ],
+        "fixed": []
+      },
+      "source": {
+        "frontend": "063542e809cee31ee78ccfebb8c8397a7688fdd6",
+        "backend": "150cfc52989b3817bf96072dd5707dffcff6fe70"
+      }
+    },
     {
       "version": "2.26.0",
       "previousVersion": "2.25.2",
