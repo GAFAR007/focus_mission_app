@@ -12,7 +12,7 @@ import 'package:focus_mission_app/shared/widgets/soft_panel.dart';
 Future<void> _pump(
   WidgetTester tester, {
   bool reduce = true,
-  int month = 12,
+  String theme = 'christmas',
   VoidCallback? ring,
   VoidCallback? tune,
   VoidCallback? mission,
@@ -23,7 +23,7 @@ Future<void> _pump(
         data: MediaQueryData(disableAnimations: reduce),
         child: Scaffold(
           body: StudentChristmasDecorations(
-            date: DateTime(2026, month, 7),
+            theme: theme,
             onBellTap: ring,
             onTuneTap: tune,
             builder: (_, ornaments, santa) => SingleChildScrollView(
@@ -129,7 +129,13 @@ void main() {
       await tester.pumpAndSettle();
       // Reduced motion gives an immediate star response and keeps the tree usable.
       expect(find.byTooltip('Make Christmas tree sparkle'), findsNWidgets(2));
-      expect(find.byIcon(Icons.auto_awesome_rounded), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('christmas_20_1')),
+          matching: find.byIcon(Icons.auto_awesome_rounded),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.byTooltip('Open Christmas gift').first);
       await tester.pump();
       expect(
@@ -182,10 +188,10 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
-  testWidgets('January keeps the homepage without seasonal ornaments', (
+  testWidgets('Staff off keeps the homepage without seasonal ornaments', (
     tester,
   ) async {
-    await _pump(tester, month: 1, reduce: false);
+    await _pump(tester, theme: 'off', reduce: false);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('christmas_ornaments')), findsNothing);
     expect(find.bySemanticsLabel('Santa gently clearing snow'), findsNothing);

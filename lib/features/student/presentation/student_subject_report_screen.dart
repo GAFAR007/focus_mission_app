@@ -186,6 +186,8 @@ class _StudentSubjectReportScreenState
           final remaining = report.certification.remainingTaskCodes;
 
           return StudentChristmasDecorations(
+            session: widget.session,
+            api: _api,
             builder: (context, ornaments, santa) => SingleChildScrollView(
               padding: const EdgeInsets.all(AppSpacing.screen),
               child: Column(

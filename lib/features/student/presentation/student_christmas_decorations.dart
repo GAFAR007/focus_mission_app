@@ -1,7 +1,7 @@
 /**
- * WHAT: Scattered December ornaments, gentle snow and a snow-clearing Santa.
+ * WHAT: Staff-selected seasonal ornaments and gentle effects inside student cards.
  * WHY: Seasonal surprises belong throughout student cards without covering work.
- * HOW: Keep presentation local, reserve clear ornament space, play audio on taps,
+ * HOW: Read the authorized student preference, reserve clear ornament space, play audio on taps,
  * and respect pause and system reduced motion. No progress or API side effects.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
@@ -9,6 +9,9 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../../shared/widgets/soft_panel.dart';
+import '../../../shared/models/student_seasonal_theme.dart';
+import '../../../shared/models/focus_mission_models.dart';
+import '../../../core/utils/focus_mission_api.dart';
 import 'christmas_bell_stub.dart'
     if (dart.library.html) 'christmas_bell_web.dart'
     as bell;
@@ -20,13 +23,17 @@ class StudentChristmasDecorations extends StatefulWidget {
   const StudentChristmasDecorations({
     super.key,
     required this.builder,
-    this.date,
+    this.theme,
+    this.session,
+    this.api,
     this.onBellTap,
     this.onTuneTap,
     this.ambient = true,
   });
   final ChristmasHomeBuilder builder;
-  final DateTime? date;
+  final String? theme;
+  final AuthSession? session;
+  final FocusMissionApi? api;
   final VoidCallback? onBellTap;
   final VoidCallback? onTuneTap;
   final bool ambient;
@@ -46,7 +53,55 @@ class _StudentChristmasDecorationsState
   bool _paused = false;
   int _giftCount = 0;
   String _message = 'Little surprises are tucked around your cards.';
-  bool get _december => (widget.date ?? DateTime.now()).month == 12;
+  String _savedTheme = 'off';
+  Timer? _refresh;
+  int _request = 0;
+  bool _loading = false;
+  String get _theme => widget.theme ?? _savedTheme;
+  bool get _enabled => StudentSeasonalTheme.find(_theme) != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTheme();
+    // WHY: Staff activation/deactivation reaches an already open student page;
+    // covered routes stay quiet and no learning/session state is modified.
+    _refresh = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted && TickerMode.of(context) && !_loading) _loadTheme();
+    });
+  }
+
+  Future<void> _loadTheme() async {
+    if (widget.theme != null || widget.session == null || widget.api == null) {
+      return;
+    }
+    final request = ++_request;
+    _loading = true;
+    try {
+      final theme = await widget.api!.fetchStudentSeasonalTheme(
+        token: widget.session!.token,
+        studentId: widget.session!.user.id,
+      );
+      if (!mounted || request != _request) return;
+      final safeTheme = StudentSeasonalTheme.find(theme) == null
+          ? 'off'
+          : theme;
+      if (safeTheme != _savedTheme) {
+        _bell.stop();
+        setState(() {
+          _savedTheme = safeTheme;
+          _message = 'Little surprises are tucked around your cards.';
+        });
+        _updateMotion();
+      }
+    } catch (_) {
+      // WHY: A decoration lookup must never prevent missions or reports loading.
+      // Initial failure stays off; later transient failures keep confirmed state.
+    } finally {
+      if (request == _request) _loading = false;
+    }
+  }
+
   bool get _reducedMotion =>
       MediaQuery.disableAnimationsOf(context) ||
       MediaQuery.accessibleNavigationOf(context);
@@ -60,6 +115,15 @@ class _StudentChristmasDecorationsState
   @override
   void didUpdateWidget(covariant StudentChristmasDecorations oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.theme != widget.theme ||
+        oldWidget.session?.token != widget.session?.token ||
+        oldWidget.session?.user.id != widget.session?.user.id ||
+        oldWidget.api != widget.api) {
+      _request++;
+      _savedTheme = 'off';
+      _bell.stop();
+      _loadTheme();
+    }
     _updateMotion();
   }
 
@@ -68,7 +132,7 @@ class _StudentChristmasDecorationsState
     final visible = TickerMode.of(context);
     // WHY: A tune must stop when another route covers its student page.
     if (!visible) _bell.stop();
-    if (_december && widget.ambient && visible && !_paused && !_reducedMotion) {
+    if (_enabled && widget.ambient && visible && !_paused && !_reducedMotion) {
       if (!_snow.isAnimating) _snow.repeat();
     } else {
       _snow.stop();
@@ -77,6 +141,8 @@ class _StudentChristmasDecorationsState
 
   @override
   void dispose() {
+    _refresh?.cancel();
+    _request++;
     _snow.dispose();
     _bell.dispose();
     super.dispose();
@@ -133,19 +199,16 @@ class _StudentChristmasDecorationsState
     margin: const EdgeInsets.only(bottom: 12),
     child: Row(
       children: [
-        const ExcludeSemantics(
-          child: CustomPaint(
-            size: Size(42, 58),
-            painter: _ChristmasTreePainter(),
-          ),
+        ExcludeSemantics(
+          child: _SeasonalMotif(theme: _theme, kind: 1, size: 42),
         ),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Christmas surprises',
+              Text(
+                StudentSeasonalTheme.find(_theme)?.name ?? '',
                 style: TextStyle(fontWeight: FontWeight.w700),
               ),
               Semantics(
@@ -159,8 +222,12 @@ class _StudentChristmasDecorationsState
           tooltip: _reducedMotion
               ? 'Reduced motion is on'
               : _paused
-              ? 'Play Christmas decorations'
-              : 'Pause Christmas decorations',
+              ? (_theme == 'christmas'
+                    ? 'Play Christmas decorations'
+                    : 'Play decorations')
+              : (_theme == 'christmas'
+                    ? 'Pause Christmas decorations'
+                    : 'Pause decorations'),
           onPressed: _reducedMotion
               ? null
               : () {
@@ -174,19 +241,20 @@ class _StudentChristmasDecorationsState
                 : Icons.pause_circle_outline_rounded,
           ),
         ),
-        IconButton(
-          tooltip: 'Stop Christmas sound',
-          onPressed: _bell.stop,
-          icon: const Icon(Icons.volume_off_rounded),
-        ),
+        if (_theme == 'christmas')
+          IconButton(
+            tooltip: 'Stop Christmas sound',
+            onPressed: _bell.stop,
+            icon: const Icon(Icons.volume_off_rounded),
+          ),
       ],
     ),
   );
 
   @override
   Widget build(BuildContext context) {
-    // WHY: Seasonal presentation disappears after December; saved work is untouched.
-    if (!_december) {
+    // WHY: Staff must explicitly activate decoration; saved work is untouched.
+    if (!_enabled) {
       return widget.builder(
         context,
         const SizedBox.shrink(),
@@ -194,6 +262,7 @@ class _StudentChristmasDecorationsState
       );
     }
     return _ChristmasScope(
+      theme: _theme,
       motion: !_paused && !_reducedMotion,
       snow: _snow,
       onPlay: _play,
@@ -205,7 +274,9 @@ class _StudentChristmasDecorationsState
               child: IgnorePointer(
                 child: ExcludeSemantics(
                   child: RepaintBoundary(
-                    child: CustomPaint(painter: _SnowPainter(_snow)),
+                    child: CustomPaint(
+                      painter: _SnowPainter(_snow, theme: _theme),
+                    ),
                   ),
                 ),
               ),
@@ -213,17 +284,19 @@ class _StudentChristmasDecorationsState
             widget.builder(
               context,
               _header(),
-              Semantics(
-                label: 'Santa gently clearing snow',
-                image: true,
-                child: SizedBox(
-                  height: 126,
-                  width: double.infinity,
-                  child: RepaintBoundary(
-                    child: CustomPaint(painter: _SantaSnowPainter(_snow)),
-                  ),
-                ),
-              ),
+              _theme != 'christmas'
+                  ? const SizedBox(height: 16)
+                  : Semantics(
+                      label: 'Santa gently clearing snow',
+                      image: true,
+                      child: SizedBox(
+                        height: 126,
+                        width: double.infinity,
+                        child: RepaintBoundary(
+                          child: CustomPaint(painter: _SantaSnowPainter(_snow)),
+                        ),
+                      ),
+                    ),
             ),
           ],
         ),
@@ -236,17 +309,19 @@ class _ChristmasScope extends InheritedWidget {
   const _ChristmasScope({
     required super.child,
     required this.motion,
+    required this.theme,
     required this.snow,
     required this.onPlay,
     required this.onGift,
   });
   final bool motion;
+  final String theme;
   final Animation<double> snow;
   final ValueChanged<bool> onPlay;
   final VoidCallback onGift;
   @override
   bool updateShouldNotify(_ChristmasScope oldWidget) =>
-      motion != oldWidget.motion;
+      motion != oldWidget.motion || theme != oldWidget.theme;
 }
 
 /// Keeps surprises and snow inside the existing card, with no outer frame.
@@ -294,7 +369,11 @@ class ChristmasScatter extends StatelessWidget {
               child: ExcludeSemantics(
                 child: RepaintBoundary(
                   child: CustomPaint(
-                    painter: _SnowPainter(scope.snow, inside: true),
+                    painter: _SnowPainter(
+                      scope.snow,
+                      inside: true,
+                      theme: scope.theme,
+                    ),
                   ),
                 ),
               ),
@@ -376,25 +455,25 @@ class _ChristmasOrnamentState extends State<_ChristmasOrnament>
     } else {
       setState(() => _sparkled = !_sparkled);
     }
-    if (widget.kind == 0) scope.onPlay(widget.melody);
+    if (widget.kind == 0 && scope.theme == 'christmas') {
+      scope.onPlay(widget.melody);
+    }
+    if (widget.kind == 0 && scope.theme != 'christmas') scope.onGift();
     if (widget.kind == 2) scope.onGift();
   }
 
   @override
   Widget build(BuildContext context) {
     final scope = _scope;
-    final label = widget.kind == 0
+    final label = scope.theme != 'christmas'
+        ? '${['Sparkle', 'Explore', 'Open a surprise in'][widget.kind]} ${StudentSeasonalTheme.find(scope.theme)!.name}'
+        : widget.kind == 0
         ? widget.melody
               ? 'Play Christmas tune'
               : 'Ring Christmas bell'
         : widget.kind == 1
         ? 'Make Christmas tree sparkle'
         : 'Open Christmas gift';
-    final color = widget.kind == 0
-        ? const Color(0xFF986309)
-        : widget.kind == 1
-        ? const Color(0xFF23705A)
-        : const Color(0xFFB2434F);
     return SizedBox(
       width: 48,
       height: 48,
@@ -402,7 +481,11 @@ class _ChristmasOrnamentState extends State<_ChristmasOrnament>
         animation: _reaction,
         builder: (context, _) {
           final t = _reaction.value;
-          final burst = widget.kind == 1 && scope.motion && t > 0 && t < 1;
+          final burst =
+              (widget.kind == 1 || scope.theme != 'christmas') &&
+              scope.motion &&
+              t > 0 &&
+              t < 1;
           return Stack(
             clipBehavior: Clip.none,
             alignment: Alignment.center,
@@ -433,49 +516,35 @@ class _ChristmasOrnamentState extends State<_ChristmasOrnament>
                       minWidth: 48,
                       minHeight: 48,
                     ),
-                    icon: widget.kind == 1
-                        ? Stack(
-                            alignment: Alignment.center,
-                            clipBehavior: Clip.none,
-                            children: [
-                              const CustomPaint(
-                                size: Size(28, 38),
-                                painter: _ChristmasTreePainter(),
-                              ),
-                              if (_sparkled && !scope.motion)
-                                const Positioned(
-                                  top: -4,
-                                  right: -8,
-                                  child: Icon(
-                                    Icons.auto_awesome_rounded,
-                                    size: 18,
-                                    color: Color(0xFFB17A15),
-                                  ),
-                                ),
-                            ],
-                          )
-                        : Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              Icon(
-                                widget.kind == 0
-                                    ? Icons.notifications_active_rounded
-                                    : Icons.redeem_rounded,
-                                color: color,
-                                size: 29,
-                              ),
-                              if (widget.kind == 0 && widget.melody)
-                                const Positioned(
-                                  right: -6,
-                                  bottom: -3,
-                                  child: Icon(
-                                    Icons.music_note_rounded,
-                                    size: 15,
-                                    color: Color(0xFF986309),
-                                  ),
-                                ),
-                            ],
+                    icon: Stack(
+                      alignment: Alignment.center,
+                      clipBehavior: Clip.none,
+                      children: [
+                        _SeasonalMotif(theme: scope.theme, kind: widget.kind),
+                        if (_sparkled && !scope.motion)
+                          const Positioned(
+                            top: -4,
+                            right: -8,
+                            child: Icon(
+                              Icons.auto_awesome_rounded,
+                              size: 18,
+                              color: Color(0xFFDBAE42),
+                            ),
                           ),
+                        if (scope.theme == 'christmas' &&
+                            widget.kind == 0 &&
+                            widget.melody)
+                          const Positioned(
+                            right: -6,
+                            bottom: -3,
+                            child: Icon(
+                              Icons.music_note_rounded,
+                              size: 15,
+                              color: Color(0xFF986309),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -485,6 +554,177 @@ class _ChristmasOrnamentState extends State<_ChristmasOrnament>
       ),
     );
   }
+}
+
+// WHY: Keep all finished themes in the existing presentation layer. These are
+// original vector motifs, so there are no external image requests or tracking.
+class _SeasonalMotif extends StatelessWidget {
+  const _SeasonalMotif({
+    required this.theme,
+    required this.kind,
+    this.size = 29,
+  });
+  final String theme;
+  final int kind;
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    if (theme == 'christmas' && kind == 1) {
+      return CustomPaint(
+        size: Size(size, size * 38 / 28),
+        painter: const _ChristmasTreePainter(),
+      );
+    }
+    if (theme == 'easter') {
+      return CustomPaint(
+        size: Size.square(size + 4),
+        painter: _EasterMotifPainter(kind),
+      );
+    }
+    final icons = switch (theme) {
+      'winter' => [
+        Icons.ac_unit_rounded,
+        Icons.auto_awesome_rounded,
+        Icons.redeem_rounded,
+      ],
+      'kindness' => [
+        Icons.favorite_rounded,
+        Icons.local_florist_rounded,
+        Icons.redeem_rounded,
+      ],
+      'calm' => [
+        Icons.star_rounded,
+        Icons.nights_stay_rounded,
+        Icons.wb_sunny_rounded,
+      ],
+      _ => [
+        Icons.notifications_active_rounded,
+        Icons.park_rounded,
+        Icons.redeem_rounded,
+      ],
+    };
+    final colors = switch (theme) {
+      'winter' => const [
+        Color(0xFF4394B7),
+        Color(0xFF6B8DC2),
+        Color(0xFF5E9B91),
+      ],
+      'kindness' => const [
+        Color(0xFFC4567E),
+        Color(0xFF9B72AD),
+        Color(0xFFCB746A),
+      ],
+      'calm' => const [Color(0xFFBC943D), Color(0xFF7F8CBF), Color(0xFFC59B4C)],
+      _ => const [Color(0xFF986309), Color(0xFF23705A), Color(0xFFB2434F)],
+    };
+    return Icon(icons[kind], color: colors[kind], size: size);
+  }
+}
+
+class _EasterMotifPainter extends CustomPainter {
+  const _EasterMotifPainter(this.kind);
+  final int kind;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 48, size.height / 48);
+    if (kind == 0) {
+      final egg = Path()
+        ..moveTo(24, 3)
+        ..cubicTo(11, 3, 5, 28, 10, 38)
+        ..cubicTo(15, 49, 34, 49, 39, 38)
+        ..cubicTo(44, 28, 37, 3, 24, 3);
+      canvas.drawPath(egg, Paint()..color = const Color(0xFFB59AD3));
+      canvas.save();
+      canvas.clipPath(egg);
+      final stripe = Paint()
+        ..color = const Color(0xFFF4D57E)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4;
+      canvas.drawPath(
+        Path()
+          ..moveTo(6, 20)
+          ..lineTo(15, 25)
+          ..lineTo(24, 20)
+          ..lineTo(33, 25)
+          ..lineTo(42, 20),
+        stripe,
+      );
+      canvas.drawLine(const Offset(5, 35), const Offset(44, 35), stripe);
+      canvas.restore();
+      canvas.drawCircle(
+        const Offset(19, 12),
+        2,
+        Paint()..color = const Color(0xFFF9F3FB),
+      );
+    } else if (kind == 1) {
+      final fur = Paint()..color = const Color(0xFFF1DDC5);
+      canvas.drawOval(const Rect.fromLTWH(11, 1, 10, 27), fur);
+      canvas.drawOval(const Rect.fromLTWH(27, 1, 10, 27), fur);
+      canvas.drawOval(
+        const Rect.fromLTWH(14, 5, 4, 17),
+        Paint()..color = const Color(0xFFDFAABD),
+      );
+      canvas.drawOval(
+        const Rect.fromLTWH(30, 5, 4, 17),
+        Paint()..color = const Color(0xFFDFAABD),
+      );
+      canvas.drawOval(const Rect.fromLTWH(7, 20, 34, 27), fur);
+      for (final x in [17.0, 31.0]) {
+        canvas.drawCircle(
+          Offset(x, 30),
+          2,
+          Paint()..color = const Color(0xFF4C4E67),
+        );
+      }
+      canvas.drawCircle(
+        const Offset(24, 36),
+        3,
+        Paint()..color = const Color(0xFFCF879A),
+      );
+      final smile = Paint()
+        ..color = const Color(0xFF8D6970)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4;
+      canvas.drawArc(
+        const Rect.fromLTWH(18, 35, 12, 7),
+        0,
+        math.pi,
+        false,
+        smile,
+      );
+    } else {
+      canvas.drawLine(
+        const Offset(24, 24),
+        const Offset(24, 47),
+        Paint()
+          ..color = const Color(0xFF6B9C76)
+          ..strokeWidth = 3,
+      );
+      canvas.drawOval(
+        const Rect.fromLTWH(8, 33, 16, 7),
+        Paint()..color = const Color(0xFF87B68D),
+      );
+      for (var i = 0; i < 6; i++) {
+        final angle = i * math.pi / 3;
+        canvas.drawCircle(
+          Offset(24 + math.cos(angle) * 10, 18 + math.sin(angle) * 10),
+          7,
+          Paint()..color = const Color(0xFFC8A1D8),
+        );
+      }
+      canvas.drawCircle(
+        const Offset(24, 18),
+        7,
+        Paint()..color = const Color(0xFFF3CE68),
+      );
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_EasterMotifPainter oldDelegate) =>
+      oldDelegate.kind != kind;
 }
 
 class _OrnamentBurstPainter extends CustomPainter {
@@ -516,9 +756,11 @@ class _OrnamentBurstPainter extends CustomPainter {
 }
 
 class _SnowPainter extends CustomPainter {
-  _SnowPainter(this.motion, {this.inside = false}) : super(repaint: motion);
+  _SnowPainter(this.motion, {this.inside = false, this.theme = 'christmas'})
+    : super(repaint: motion);
   final Animation<double> motion;
   final bool inside;
+  final String theme;
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
@@ -532,8 +774,24 @@ class _SnowPainter extends CustomPainter {
           size.width;
       final y = ((i * .173 + motion.value) % 1) * size.height;
       final radius = inside ? 1.3 + i % 2 : 1.5 + i % 3;
-      canvas.drawCircle(Offset(x, y), radius, paint);
-      if (i % 5 == 0) {
+      if (theme == 'kindness') {
+        final heart = Path()
+          ..moveTo(x, y + radius * 2)
+          ..cubicTo(x - 6, y - 1, x - 3, y - 5, x, y - 2)
+          ..cubicTo(x + 3, y - 5, x + 6, y - 1, x, y + radius * 2);
+        canvas.drawPath(
+          heart,
+          Paint()..color = const Color(0xFFE7B4CC).withValues(alpha: .45),
+        );
+      } else if (theme == 'easter') {
+        canvas.drawOval(
+          Rect.fromCenter(center: Offset(x, y), width: 3, height: 6),
+          Paint()..color = const Color(0xFFBCA5D6).withValues(alpha: .45),
+        );
+      } else {
+        canvas.drawCircle(Offset(x, y), radius, paint);
+      }
+      if (i % 5 == 0 && theme != 'kindness' && theme != 'easter') {
         final stroke = Paint()
           ..color = const Color(0xFFB8D5EA)
           ..strokeWidth = 1;
@@ -545,7 +803,9 @@ class _SnowPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SnowPainter oldDelegate) =>
-      oldDelegate.motion != motion || oldDelegate.inside != inside;
+      oldDelegate.motion != motion ||
+      oldDelegate.inside != inside ||
+      oldDelegate.theme != theme;
 }
 
 class _ChristmasTreePainter extends CustomPainter {

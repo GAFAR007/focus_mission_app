@@ -259,6 +259,8 @@ class _StudentResultReportScreenState extends State<StudentResultReportScreen> {
           // WHY: Student result view must stay read-only, so this screen only
           // renders evidence and summary state from the student-owned endpoint.
           return StudentChristmasDecorations(
+            session: widget.session,
+            api: _api,
             builder: (context, ornaments, santa) => SingleChildScrollView(
               padding: const EdgeInsets.all(AppSpacing.screen),
               child: Column(

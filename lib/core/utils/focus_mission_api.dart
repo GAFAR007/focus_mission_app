@@ -243,6 +243,33 @@ class FocusMissionApi {
     return StudentDashboardData.fromJson(json);
   }
 
+  Future<String> fetchStudentSeasonalTheme({
+    required String token,
+    required String studentId,
+  }) async {
+    final json = await _requestJson(
+      'GET',
+      '/auth/students/$studentId/seasonal-theme',
+      token: token,
+    );
+    return (json['theme'] ?? 'off').toString();
+  }
+
+  Future<String> saveStudentSeasonalTheme({
+    required String token,
+    required String studentId,
+    required String theme,
+  }) async {
+    // WHY: The server checks staff assignment and school; the UI sends no role.
+    final json = await _requestJson(
+      'PATCH',
+      '/auth/students/$studentId/seasonal-theme',
+      token: token,
+      body: {'theme': theme},
+    );
+    return (json['theme'] ?? 'off').toString();
+  }
+
   Future<List<StudentSummary>> fetchStudents({required String token}) async {
     final json = await _requestJson('GET', '/teacher/students', token: token);
     final students = json['students'] as List<dynamic>? ?? const [];

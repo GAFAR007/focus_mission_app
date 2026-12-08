@@ -29,6 +29,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../../shared/widgets/student_seasonal_theme_panel.dart';
 import '../../../shared/widgets/pong_access_panel.dart';
 
 import '../../../core/constants/app_palette.dart';
@@ -837,6 +838,11 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                           _supplementalWorkspaceError != null
                       ? _buildSupplementalWorkspaceStatus(workspace)
                       : null,
+                ),
+                StudentSeasonalThemePanel(
+                  token: _session.token,
+                  studentId: workspace.selectedStudent.id,
+                  api: _api,
                 ),
                 PongAccessPanel(
                   token: _session.token,

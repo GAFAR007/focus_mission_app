@@ -234,6 +234,8 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
           _maybeShowDailyWelcome(data, mySubjects);
 
           return StudentChristmasDecorations(
+            session: _session,
+            api: _api,
             builder: (context, christmasOrnaments, santa) => Stack(
               children: [
                 SingleChildScrollView(
@@ -787,7 +789,11 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
       builder: (context) {
         return FractionallySizedBox(
           heightFactor: 0.9,
-          child: StudentMissionPickerSheet(missions: assignedMissions),
+          child: StudentMissionPickerSheet(
+            missions: assignedMissions,
+            session: _session,
+            api: _api,
+          ),
         );
       },
     );
@@ -1707,7 +1713,15 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
  * above a separately scrolling list, and return the selected mission.
  */
 class StudentMissionPickerSheet extends StatefulWidget {
-  const StudentMissionPickerSheet({super.key, required this.missions});
+  const StudentMissionPickerSheet({
+    super.key,
+    required this.missions,
+    this.session,
+    this.api,
+  });
+
+  final AuthSession? session;
+  final FocusMissionApi? api;
 
   final List<MissionPayload> missions;
 
@@ -1783,6 +1797,8 @@ class _StudentMissionPickerSheetState extends State<StudentMissionPickerSheet> {
     final visibleMissions = _visibleMissions;
 
     return StudentChristmasDecorations(
+      session: widget.session,
+      api: widget.api,
       ambient: false,
       builder: (context, ornaments, santa) => Padding(
         padding: const EdgeInsets.fromLTRB(

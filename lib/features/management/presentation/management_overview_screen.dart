@@ -20,6 +20,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import '../../../shared/widgets/student_seasonal_theme_panel.dart';
 import '../../../shared/widgets/pong_access_panel.dart';
 
 import '../../../core/constants/app_palette.dart';
@@ -1556,6 +1557,11 @@ class _ManagementOverviewScreenState extends State<ManagementOverviewScreen> {
                             ),
                             isSaving: _isSavingStudentYearGroup,
                             saveLabel: 'Save',
+                          ),
+                          StudentSeasonalThemePanel(
+                            token: _session.token,
+                            studentId: workspace.selectedStudent.id,
+                            api: _api,
                           ),
                           PongAccessPanel(
                             token: _session.token,
