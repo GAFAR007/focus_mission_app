@@ -1,6 +1,28 @@
 {
-  "version": "2.31.0",
+  "version": "2.32.0",
   "releases": [
+    {
+      "version": "2.32.0",
+      "previousVersion": "2.31.0",
+      "releasedAt": "2026-12-08T16:56:43.579Z",
+      "title": "A living Christmas world",
+      "changes": {
+        "new": [
+          "Meet 3D-style Santa, elves and a bunny who greet you, work and travel between student cards.",
+          "Staff can choose Off, Calm or Interactive animation limits for each student.",
+          "Students can reduce motion and separately choose character voices and sound effects."
+        ],
+        "improved": [
+          "Characters stand on snowy ledges with contact shadows, expressive poses and shared activity state.",
+          "Christmas scenes stay clear of learning controls and pause for hidden pages, offscreen cards and reduced motion."
+        ],
+        "fixed": []
+      },
+      "source": {
+        "frontend": "a06526388c1010406cbe26f4efa9f8ae63434d3d",
+        "backend": "e0adbcd7ca37656a81b7cd90f6e850cecff2d517"
+      }
+    },
     {
       "version": "2.31.0",
       "previousVersion": "2.30.1",
