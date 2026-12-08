@@ -1,6 +1,25 @@
 {
-  "version": "2.30.0",
+  "version": "2.30.1",
   "releases": [
+    {
+      "version": "2.30.1",
+      "previousVersion": "2.30.0",
+      "releasedAt": "2026-12-08T07:07:01.533Z",
+      "title": "Christmas inside your cards",
+      "changes": {
+        "new": [],
+        "improved": [
+          "Gentle snow now falls inside decorated student cards as well as the page background."
+        ],
+        "fixed": [
+          "Student cards now fill their available width, with Christmas ornaments inside each card instead of a surrounding frame that shifted the content."
+        ]
+      },
+      "source": {
+        "frontend": "464d3e6060c824df3bbf856a167676cecd3af5f4",
+        "backend": "aa468b53ae52787f08ba80ee8461dcaf158db739"
+      }
+    },
     {
       "version": "2.30.0",
       "previousVersion": "2.29.0",
