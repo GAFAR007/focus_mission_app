@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart';
 import '../../core/utils/focus_mission_api.dart';
 import '../models/student_seasonal_theme.dart';
+import '../../features/management/presentation/christmas_voice_studio.dart';
 
 class StudentSeasonalThemePanel extends StatefulWidget {
   const StudentSeasonalThemePanel({
@@ -16,10 +17,12 @@ class StudentSeasonalThemePanel extends StatefulWidget {
     required this.token,
     required this.studentId,
     this.api,
+    this.allowVoiceStudio = false,
   });
   final String token;
   final String studentId;
   final FocusMissionApi? api;
+  final bool allowVoiceStudio;
   @override
   State<StudentSeasonalThemePanel> createState() =>
       _StudentSeasonalThemePanelState();
@@ -33,6 +36,7 @@ class _StudentSeasonalThemePanelState extends State<StudentSeasonalThemePanel> {
   String? _theme;
   String? _choice;
   String _level = 'calm', _levelChoice = 'calm';
+  String _voice = 'off', _voiceChoice = 'off';
   String? _error;
   bool _busy = true;
   List<StudentSeasonalTheme> get _themes =>
@@ -72,6 +76,7 @@ class _StudentSeasonalThemePanelState extends State<StudentSeasonalThemePanel> {
         _theme = preference.theme;
         _choice = _visibleChoice(preference.theme);
         _level = _levelChoice = preference.animationLevel;
+        _voice = _voiceChoice = preference.voicePack;
       });
     } catch (_) {
       if (mounted && request == _request) {
@@ -95,6 +100,7 @@ class _StudentSeasonalThemePanelState extends State<StudentSeasonalThemePanel> {
         studentId: widget.studentId,
         theme: _choice!,
         animationLevel: _levelChoice,
+        voicePack: widget.allowVoiceStudio ? _voiceChoice : null,
       );
       // WHY: A response for the previous student must never update this card.
       if (!mounted || request != _request) return;
@@ -102,6 +108,7 @@ class _StudentSeasonalThemePanelState extends State<StudentSeasonalThemePanel> {
         _theme = preference.theme;
         _choice = _visibleChoice(preference.theme);
         _level = _levelChoice = preference.animationLevel;
+        _voice = _voiceChoice = preference.voicePack;
       });
     } catch (_) {
       if (mounted && request == _request) {
@@ -203,12 +210,21 @@ class _StudentSeasonalThemePanelState extends State<StudentSeasonalThemePanel> {
           'Choose a theme and apply it for this student. Month filtering is a suggestion; staff can activate any available theme. Students keep pause and sound controls.',
         ),
         const SizedBox(height: 12),
+        if (widget.allowVoiceStudio && !_busy)
+          ChristmasVoiceStudio(
+            key: ValueKey('voice_studio_${widget.studentId}'),
+            approved: _voiceChoice == 'kokoro-free-v1',
+            onChanged: (value) =>
+                setState(() => _voiceChoice = value ? 'kokoro-free-v1' : 'off'),
+          ),
         FilledButton.icon(
           key: const Key('apply_student_theme'),
           onPressed:
               _busy ||
                   _choice == null ||
-                  (_choice == _theme && _levelChoice == _level)
+                  (_choice == _theme &&
+                      _levelChoice == _level &&
+                      _voiceChoice == _voice)
               ? null
               : _save,
           icon: const Icon(Icons.check_rounded),

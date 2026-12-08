@@ -280,11 +280,12 @@ class FocusMissionApi {
   Future<StudentSeasonalPreference> saveStudentSeasonalPreference({
     required String token, required String studentId, required String theme,
     required String animationLevel,
+    String? voicePack,
   }) async {
     // WHY: The server owns the staff ceiling; a learner may only reduce motion.
     return StudentSeasonalPreference.fromJson(await _requestJson(
       'PATCH', '/auth/students/$studentId/seasonal-theme', token: token,
-      body: {'theme': theme, 'animationLevel': animationLevel},
+      body: {'theme': theme, 'animationLevel': animationLevel, 'voicePack': ?voicePack},
     ));
   }
 

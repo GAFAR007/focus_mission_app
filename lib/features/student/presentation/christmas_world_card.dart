@@ -63,12 +63,14 @@ class ChristmasWorldCard extends StatefulWidget {
     required this.label,
     required this.atlas,
     required this.onSpeech,
+    this.onObjectTap,
   });
   final ChristmasWorldController world;
   final int seed;
   final String label;
   final ChristmasWorldAtlas? atlas;
   final ValueChanged<String> onSpeech;
+  final void Function(String id, String kind)? onObjectTap;
   @override
   State<ChristmasWorldCard> createState() => _ChristmasWorldCardState();
 }
@@ -76,6 +78,7 @@ class ChristmasWorldCard extends StatefulWidget {
 class _ChristmasWorldCardState extends State<ChristmasWorldCard> {
   ScrollPosition? _scroll;
   bool _visible = false, _scheduled = false;
+  final _objectTaps = <String, int>{};
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -102,7 +105,12 @@ class _ChristmasWorldCardState extends State<ChristmasWorldCard> {
           top + box.size.height > 0 &&
           top < MediaQuery.sizeOf(context).height;
       if (_visible != visible) setState(() => _visible = visible);
-      widget.world.register(widget.seed, widget.label, visible);
+      widget.world.register(
+        widget.seed,
+        widget.label,
+        visible,
+        width: box.size.width,
+      );
     });
   }
 
@@ -132,7 +140,7 @@ class _ChristmasWorldCardState extends State<ChristmasWorldCard> {
     builder: (context, _) {
       final world = widget.world;
       final actors = _visible
-          ? world.inCard(widget.seed).take(2).toList()
+          ? world.inCard(widget.seed).toList()
           : <ChristmasActor>[];
       // WHY: Only the reserved ledge accepts character input. The rest of the
       // card keeps its original hit testing and single primary learning action.
@@ -140,6 +148,7 @@ class _ChristmasWorldCardState extends State<ChristmasWorldCard> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final width = constraints.maxWidth;
+            final ground = constraints.maxHeight - 13;
             return Stack(
               children: [
                 const Positioned.fill(
@@ -150,7 +159,18 @@ class _ChristmasWorldCardState extends State<ChristmasWorldCard> {
                   ),
                 ),
                 for (final actor in actors)
-                  if (widget.atlas != null) _actor(context, actor, width),
+                  if (widget.atlas != null)
+                    _actor(context, actor, width, ground),
+                for (final object in world.objects.values)
+                  if (object.carriers.isEmpty && object.location == widget.seed)
+                    _object(object, width, ground),
+                for (final object in world.objects.values)
+                  if (object.carriers.isNotEmpty &&
+                      world.actors
+                              .firstWhere((a) => a.id == object.carriers.first)
+                              .location ==
+                          widget.seed)
+                    _object(object, width, ground),
               ],
             );
           },
@@ -158,13 +178,18 @@ class _ChristmasWorldCardState extends State<ChristmasWorldCard> {
       );
     },
   );
-  Widget _actor(BuildContext context, ChristmasActor actor, double width) {
+  Widget _actor(
+    BuildContext context,
+    ChristmasActor actor,
+    double width,
+    double ground,
+  ) {
     final world = widget.world;
     final size = actor.kind == 'santa'
         ? 100.0
         : actor.kind == 'elf'
-        ? 83.0
-        : 61.0;
+        ? 58.0
+        : 42.0;
     final center = actor.x * width;
     final activityFrame = world.activityFrame(actor);
     final motion = !world.paused && !world.reducedMotion;
@@ -174,7 +199,6 @@ class _ChristmasWorldCardState extends State<ChristmasWorldCard> {
         : 0.0;
     // WHY: Feet stay on one shared ground plane. Only a hopping bunny leaves it;
     // its shadow remains on the snow and tightens on landing.
-    final ground = 147.0;
     return Positioned.fill(
       child: Stack(
         clipBehavior: Clip.none,
@@ -208,13 +232,13 @@ class _ChristmasWorldCardState extends State<ChristmasWorldCard> {
                       ? 'Santa'
                       : actor.kind == 'bunny'
                       ? 'Snowdrop the bunny'
-                      : '${actor.id}, the ${actor.personality} elf'}, ${world.activityLabel(actor)}. Greet character.',
+                      : '${actor.id == 'pip' ? 'Jingles' : 'Holly'}, the ${actor.personality} elf'}, ${world.activityLabel(actor)}. Greet character.',
               child: Tooltip(
                 message: actor.kind == 'santa'
                     ? 'Say hello to Santa'
                     : actor.kind == 'bunny'
                     ? 'Say hello to Snowdrop'
-                    : 'Say hello to ${actor.id}',
+                    : 'Say hello to ${actor.id == 'pip' ? 'Jingles' : 'Holly'}',
                 child: FocusableActionDetector(
                   mouseCursor: SystemMouseCursors.click,
                   shortcuts: const {
@@ -249,6 +273,11 @@ class _ChristmasWorldCardState extends State<ChristmasWorldCard> {
                             bakedProp: activityFrame != null,
                             actor: actor,
                             motion: motion,
+                            bending: world.deliveries.any(
+                              (job) =>
+                                  job.helpers.contains(actor) &&
+                                  (job.stage == 'lift' || job.stage == 'lower'),
+                            ),
                           ),
                         ),
                       ),
@@ -266,24 +295,105 @@ class _ChristmasWorldCardState extends State<ChristmasWorldCard> {
               child: _SpeechBubble(
                 key: ValueKey('${actor.id}:${actor.speechUntil}'),
                 text: actor.speech!,
+                duration: Duration(
+                  milliseconds:
+                      ((actor.speechUntil - world.time).clamp(1, 15) * 1000)
+                          .round(),
+                ),
                 speaker: actor.kind == 'santa'
                     ? 'Santa'
                     : actor.kind == 'bunny'
                     ? 'Snowdrop'
                     : actor.id == 'pip'
-                    ? 'Pip'
-                    : 'Fern',
+                    ? 'Jingles'
+                    : 'Holly',
               ),
             ),
         ],
       ),
     );
   }
+
+  Widget _object(ChristmasObject object, double width, double ground) {
+    final world = widget.world;
+    final carriers = world.actors
+        .where((a) => object.carriers.contains(a.id))
+        .toList();
+    final x = carriers.isEmpty
+        ? object.x
+        : carriers.fold<double>(0, (sum, a) => sum + a.x) / carriers.length;
+    final size = object.large ? 44.0 : 28.0;
+    final carrierSize = carriers.any((a) => a.kind == 'santa') ? 100.0 : 58.0;
+    final lift = carriers.isEmpty ? 0.0 : carrierSize * .28;
+    final taps = _objectTaps[object.id] ?? 0;
+    return Positioned(
+      key: ValueKey('world_object_${object.id}'),
+      left: x * width - 24,
+      top: ground - 35 - lift,
+      width: 48,
+      height: 48,
+      child: Semantics(
+        button: carriers.isEmpty,
+        label:
+            '${object.large ? 'Large ' : ''}Christmas ${object.kind}${carriers.isNotEmpty ? ', being carried' : ''}',
+        child: TweenAnimationBuilder<double>(
+          key: ValueKey('${object.id}_$taps'),
+          tween: Tween(
+            begin:
+                taps == 0 || widget.world.paused || widget.world.reducedMotion
+                ? 0
+                : 1,
+            end: 0,
+          ),
+          duration: const Duration(milliseconds: 650),
+          builder: (context, reaction, child) => Transform.rotate(
+            angle: math.sin(reaction * math.pi * 6) * .18,
+            child: Transform.scale(
+              scale: 1 + math.sin(reaction * math.pi) * .18,
+              child: child,
+            ),
+          ),
+          child: IconButton(
+            tooltip: object.kind == 'bell'
+                ? (widget.seed.isOdd
+                      ? 'Play Christmas tune'
+                      : 'Ring Christmas bell')
+                : object.kind == 'tree'
+                ? 'Make Christmas tree sparkle'
+                : 'Open Christmas gift',
+            onPressed: carriers.isNotEmpty
+                ? null
+                : () {
+                    setState(() => _objectTaps[object.id] = taps + 1);
+                    widget.onObjectTap?.call(object.id, object.kind);
+                  },
+            padding: EdgeInsets.zero,
+            icon: object.kind == 'bell'
+                ? Icon(
+                    Icons.notifications_active_rounded,
+                    size: size,
+                    color: const Color(0xFF9F6B09),
+                  )
+                : CustomPaint(
+                    size: Size(size, size),
+                    painter: _WorldObjectPainter(object, taps),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _SpeechBubble extends StatefulWidget {
-  const _SpeechBubble({super.key, required this.text, required this.speaker});
+  const _SpeechBubble({
+    super.key,
+    required this.text,
+    required this.speaker,
+    required this.duration,
+  });
   final String text, speaker;
+  final Duration duration;
   @override
   State<_SpeechBubble> createState() => _SpeechBubbleState();
 }
@@ -295,7 +405,7 @@ class _SpeechBubbleState extends State<_SpeechBubble> {
   void initState() {
     super.initState();
     // WHY: Even with motion paused/reduced, speech cannot permanently cover UI.
-    _expiry = Timer(const Duration(seconds: 6), () {
+    _expiry = Timer(widget.duration, () {
       if (mounted) setState(() => _show = false);
     });
   }
@@ -352,12 +462,13 @@ class _CharacterPainter extends CustomPainter {
     required this.actor,
     required this.motion,
     this.bakedProp = false,
+    this.bending = false,
   });
   final ui.Image image;
   final int frame;
   final ChristmasActor actor;
   final bool motion;
-  final bool bakedProp;
+  final bool bakedProp, bending;
   @override
   void paint(Canvas canvas, Size size) {
     final cell = image.width / 4;
@@ -374,7 +485,12 @@ class _CharacterPainter extends CustomPainter {
         : 0.0;
     canvas.save();
     canvas.translate(size.width / 2, size.height * .98);
-    canvas.rotate(tilt);
+    canvas.rotate(
+      tilt + (bending && motion ? math.sin(actor.phase * 2).abs() * .15 : 0),
+    );
+    if (actor.facingLeft) {
+      canvas.scale(-1, 1);
+    }
     canvas.translate(-size.width / 2, -size.height * .98);
     canvas.drawImageRect(
       image,
@@ -383,40 +499,39 @@ class _CharacterPainter extends CustomPainter {
       Paint()..filterQuality = FilterQuality.medium,
     );
     canvas.restore();
+    if (actor.id == 'fern') {
+      // WHY: Holly keeps a visible identity even though the shared atlas is reused.
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            size.width * .40,
+            size.height * .49,
+            size.width * .23,
+            size.height * .045,
+          ),
+          const Radius.circular(2),
+        ),
+        Paint()..color = const Color(0xFFBA3D55),
+      );
+    }
+    if (actor.speaking && actor.mouth > .12) {
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(
+            size.width * .50,
+            size.height * (actor.kind == 'bunny' ? .57 : .40),
+          ),
+          width: size.width * .055,
+          height: size.height * .045 * actor.mouth,
+        ),
+        Paint()..color = const Color(0xFF714539),
+      );
+    }
     if (actor.kind == 'elf' ||
         (actor.kind == 'santa' &&
             !bakedProp &&
             actor.behaviour != ChristmasBehaviour.interrupted)) {
       if (!actor.walking) _prop(canvas, size);
-      if (actor.carriedObject != null &&
-          (actor.kind == 'santa' ? actor.walking : !actor.walking)) {
-        canvas.save();
-        canvas.scale(size.width / 100, size.height / 100);
-        final drop =
-            motion &&
-                actor.kind == 'elf' &&
-                actor.phase % 16 > 12 &&
-                actor.phase % 16 < 14
-            ? 18.0
-            : 0.0;
-        final gift = Rect.fromLTWH(44, 57 + drop, 27, 23);
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(gift, const Radius.circular(3)),
-          Paint()
-            ..shader = const LinearGradient(
-              colors: [Color(0xFFE45344), Color(0xFFAB2939)],
-            ).createShader(gift),
-        );
-        canvas.drawRect(
-          Rect.fromLTWH(55, 57 + drop, 5, 23),
-          Paint()..color = const Color(0xFFF0C14F),
-        );
-        canvas.drawRect(
-          Rect.fromLTWH(44, 63 + drop, 27, 4),
-          Paint()..color = const Color(0xFFF0C14F),
-        );
-        canvas.restore();
-      }
     }
   }
 
@@ -539,4 +654,98 @@ class _SnowLedgePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SnowLedgePainter old) => false;
+}
+
+class _WorldObjectPainter extends CustomPainter {
+  _WorldObjectPainter(this.object, this.taps);
+  final ChristmasObject object;
+  final int taps;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    canvas.drawOval(
+      Rect.fromLTWH(w * .12, h * .90, w * .76, h * .09),
+      Paint()..color = const Color(0x2255748C),
+    );
+    if (object.kind == 'tree') {
+      canvas.drawRect(
+        Rect.fromLTWH(w * .44, h * .70, w * .12, h * .25),
+        Paint()..color = const Color(0xFF9D7044),
+      );
+      for (var i = 0; i < 3; i++) {
+        final top = h * (.08 + i * .20);
+        canvas.drawPath(
+          Path()
+            ..moveTo(w * .5, top)
+            ..lineTo(w * (.20 - i * .07), top + h * .44)
+            ..lineTo(w * (.80 + i * .07), top + h * .44)
+            ..close(),
+          Paint()
+            ..shader = const LinearGradient(
+              colors: [Color(0xFF65AC83), Color(0xFF237454)],
+            ).createShader(Offset.zero & size),
+        );
+      }
+      for (var i = 0; i < 5; i++) {
+        canvas.drawCircle(
+          Offset(w * (.3 + (i % 3) * .2), h * (.4 + i * .10)),
+          w * .04,
+          Paint()
+            ..color = taps.isEven
+                ? const Color(0xFFFFD66B)
+                : const Color(0xFFE7867C),
+        );
+      }
+      canvas.drawCircle(
+        Offset(w * .5, h * .07),
+        w * .07,
+        Paint()..color = const Color(0xFFFFD66B),
+      );
+    } else {
+      const colours = [
+        Color(0xFFC34C58),
+        Color(0xFF4C91A6),
+        Color(0xFF8075B6),
+        Color(0xFFCB8B43),
+      ];
+      final colour =
+          colours[object.id.codeUnits.fold<int>(0, (a, b) => a + b) %
+              colours.length];
+      final box = Rect.fromLTWH(w * .10, h * .25, w * .80, h * .65);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(box, const Radius.circular(4)),
+        Paint()
+          ..shader = LinearGradient(
+            colors: [colour, colour.withValues(alpha: .75)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ).createShader(box),
+      );
+      canvas.drawRect(
+        Rect.fromLTWH(w * .44, h * .25, w * .14, h * .65),
+        Paint()..color = const Color(0xFFFFD66B),
+      );
+      canvas.drawRect(
+        Rect.fromLTWH(w * .10, h * .43, w * .80, h * .12),
+        Paint()..color = const Color(0xFFFFD66B),
+      );
+      for (final side in [-1.0, 1.0]) {
+        canvas.drawOval(
+          Rect.fromCenter(
+            center: Offset(w * .5 + side * w * .13, h * .20),
+            width: w * .28,
+            height: h * .20,
+          ),
+          Paint()
+            ..color = const Color(0xFFFFD66B)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WorldObjectPainter old) =>
+      old.taps != taps || old.object.id != object.id;
 }

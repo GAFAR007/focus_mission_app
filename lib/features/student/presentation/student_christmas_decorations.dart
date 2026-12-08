@@ -9,6 +9,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'christmas_world_controller.dart';
 import 'christmas_world_card.dart';
+import '../../../shared/models/christmas_voice_pack.dart';
 import 'package:flutter/material.dart';
 import '../../../shared/widgets/soft_panel.dart';
 import '../../../shared/models/student_seasonal_theme.dart';
@@ -64,6 +65,12 @@ class _StudentChristmasDecorationsState
   String _staffLevel = 'calm';
   String? _localLevel;
   bool _voices = false, _effects = true;
+  ChristmasVoicePack? _voicePack;
+  String _approvedVoicePack = 'off';
+  bool _voiceUnlocked = false, _voiceBusy = false;
+  int _lastVoiceSerial = 0;
+  String? _voiceActor;
+  bool _disposing = false;
   ChristmasWorldAtlas? _atlas;
   bool _atlasLoading = false;
   late var _world = ChristmasWorldController(
@@ -92,6 +99,10 @@ class _StudentChristmasDecorationsState
         return;
       }
       setState(() => _atlas = atlas);
+      final pack = await ChristmasVoicePack.load();
+      if (!mounted) return;
+      _voicePack = pack;
+      _applyVoicePack();
     } catch (error) {
       debugPrint('Christmas character artwork unavailable: $error');
       /* WHY: Optional artwork can never block the dashboard. */
@@ -109,13 +120,81 @@ class _StudentChristmasDecorationsState
       _worldDelta += seconds;
       if (_worldDelta >= 1 / 30) {
         _world.advance(_worldDelta);
+        _drainVoice();
         _worldDelta = 0;
       }
     }
   }
 
+  void _applyVoicePack() {
+    final pack = _voicePack;
+    if (pack == null) return;
+    for (final line in pack.lines.values) {
+      _world.voiceDurations[line.id] = line.duration;
+      _world.voiceTexts[line.id] = line.text;
+    }
+  }
+
   void _userSpeech(String text) {
-    if (_voices && text.isNotEmpty) _bell.speak(text);
+    // WHY: Unlock audio only in a trusted character greeting, after opt-in.
+    _voiceUnlocked = true;
+    _bell.stopVoice();
+    _voiceBusy = false;
+    _drainVoice();
+  }
+
+  void _drainVoice() {
+    if (_voiceBusy &&
+        !_world.visiblePlaces.contains(
+          _world.actors.where((a) => a.id == _voiceActor).firstOrNull?.location,
+        )) {
+      _bell.stopVoice();
+    }
+    if (!_voices ||
+        !_voiceUnlocked ||
+        _voiceBusy ||
+        _voicePack == null ||
+        _approvedVoicePack != ChristmasVoicePack.version ||
+        !_foreground ||
+        !TickerMode.of(context) ||
+        _paused ||
+        _world.level == 'off') {
+      return;
+    }
+    for (final speech in _world.speeches) {
+      if (speech.serial <= _lastVoiceSerial || speech.start > _world.time) {
+        continue;
+      }
+      _lastVoiceSerial = speech.serial;
+      if (speech.end <= _world.time ||
+          !_world.visiblePlaces.contains(speech.actor.location)) {
+        continue;
+      }
+      final line = _voicePack!.lines[speech.key];
+      if (line == null) continue;
+      _voiceBusy = true;
+      _voiceActor = speech.actor.id;
+      unawaited(
+        _bell.playVoice(
+          line.asset,
+          onPosition: (position) {
+            if (!mounted || _disposing) return;
+            _world.setSpeaking(
+              speech.actor.id,
+              true,
+              _reducedMotion ? 0 : line.mouthAt(position),
+            );
+          },
+          onDone: () {
+            _voiceBusy = false;
+            if (mounted && !_disposing) {
+              _world.setSpeaking(speech.actor.id, false);
+            }
+          },
+        ),
+      );
+      break;
+    }
   }
 
   Timer? _refresh;
@@ -157,11 +236,14 @@ class _StudentChristmasDecorationsState
           ? 'off'
           : theme;
       if (safeTheme != _savedTheme ||
-          preference.animationLevel != _staffLevel) {
+          preference.animationLevel != _staffLevel ||
+          preference.voicePack != _approvedVoicePack) {
         _bell.stop();
         setState(() {
           _savedTheme = safeTheme;
           _staffLevel = preference.animationLevel;
+          _approvedVoicePack = preference.voicePack;
+          if (_approvedVoicePack == 'off') _voices = false;
           _message = 'Little surprises are tucked around your cards.';
         });
         _updateMotion();
@@ -200,7 +282,11 @@ class _StudentChristmasDecorationsState
       _world = ChristmasWorldController(
         firstName: widget.session?.user.name ?? '',
       );
+      _applyVoicePack();
       _voices = false;
+      _voiceUnlocked = false;
+      _lastVoiceSerial = 0;
+      _approvedVoicePack = 'off';
       _localLevel = null;
       _bell.stop();
     }
@@ -227,7 +313,12 @@ class _StudentChristmasDecorationsState
     // WHY: Optional decoration must respect both local pause and accessibility.
     final visible = _foreground && TickerMode.of(context);
     // WHY: A tune must stop when another route covers its student page.
-    if (!visible) _bell.stop();
+    if (!visible || _paused || _level == 'off') {
+      _bell.stop();
+      if (_world.speeches.isNotEmpty) {
+        _lastVoiceSerial = _world.speeches.last.serial;
+      }
+    }
     _world.configure(
       level: _christmas ? _level : 'off',
       paused: _paused || !visible,
@@ -256,6 +347,7 @@ class _StudentChristmasDecorationsState
 
   @override
   void dispose() {
+    _disposing = true;
     WidgetsBinding.instance.removeObserver(this);
     _refresh?.cancel();
     _request++;
@@ -367,12 +459,15 @@ class _StudentChristmasDecorationsState
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Character voices'),
                     subtitle: Text(
-                      _bell.supportsVoice
-                          ? 'Only after you greet a character'
-                          : 'Voices are unavailable on this device. Speech bubbles remain available.',
+                      _approvedVoicePack == ChristmasVoicePack.version
+                          ? 'Free AI-generated recordings. Greet a character to start. No microphone.'
+                          : 'An administrator can approve the free voice pack. Speech bubbles are available.',
                     ),
                     value: _voices,
-                    onChanged: _bell.supportsVoice
+                    onChanged:
+                        _bell.supportsVoice &&
+                            _approvedVoicePack == ChristmasVoicePack.version &&
+                            _voicePack != null
                         ? (value) {
                             setState(() => _voices = value);
                             if (!value) _bell.stopVoice();
@@ -571,6 +666,69 @@ class ChristmasScatter extends StatelessWidget {
     final variant = seed.abs() % 3;
     final world = scope.world;
     final hasWorld = world != null && !compact && world.level != 'off';
+    if (hasWorld) {
+      return AnimatedBuilder(
+        animation: world,
+        builder: (context, _) => Listener(
+          onPointerDown: (_) => world.holdCard(seed, true),
+          onPointerUp: (_) => world.holdCard(seed, false),
+          onPointerCancel: (_) => world.holdCard(seed, false),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: Stack(
+              key: ValueKey('christmas_scatter_$seed'),
+              children: [
+                Positioned.fill(
+                  child: IgnorePointer(
+                    key: ValueKey('christmas_card_snow_$seed'),
+                    child: ExcludeSemantics(
+                      child: RepaintBoundary(
+                        child: CustomPaint(
+                          painter: _SnowPainter(
+                            scope.snow,
+                            inside: true,
+                            theme: scope.theme,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(width: double.infinity, child: content),
+                    TweenAnimationBuilder<double>(
+                      tween: Tween(end: world.cardExtent(seed)),
+                      duration: scope.motion
+                          ? const Duration(milliseconds: 450)
+                          : Duration.zero,
+                      curve: Curves.easeInOut,
+                      builder: (context, extent, child) =>
+                          SizedBox(height: extent, child: child),
+                      child: SizedBox(
+                        child: ChristmasWorldCard(
+                          world: world,
+                          seed: seed,
+                          label: label,
+                          atlas: scope.atlas,
+                          onSpeech: scope.onSpeech,
+                          onObjectTap: (id, kind) {
+                            world.nudgeObject(id);
+                            if (kind == 'bell') scope.onPlay(seed.isOdd);
+                            if (kind == 'gift') scope.onGift();
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     Widget ornament(int index) => _ChristmasOrnament(
       key: ValueKey('christmas_${seed}_$index'),
       kind: index,

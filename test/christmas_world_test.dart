@@ -64,25 +64,66 @@ void main() {
     },
   );
   test(
-    'card edge travel preserves actor identity and its red present until arrival',
+    'two elves carry the original large gift across a card edge and keep its new location',
     () {
       final world = engine();
       addTearDown(world.dispose);
-      final elf = world.actors[1];
-      elf.location = 4;
-      elf.destination = 5;
+      final elf = world.actors[1], partner = world.actors[2];
+      elf.x = .54;
+      partner.x = .70;
+      final object = world.objects['team_present']!;
+      expect(world.beginDelivery('pip'), isTrue);
+      expect(world.beginDelivery('fern'), isFalse);
+      advance(world, 2);
+      expect(object.carriers, ['pip', 'fern']);
+      expect(elf.carriedObject, object.id);
+      expect(partner.carriedObject, object.id);
+      world.interact('pip');
+      final before = elf.x;
+      advance(world, 2);
+      expect(elf.x, before);
+      expect(object.carriers.length, 2);
+      advance(world, 5);
       elf.x = 1.13;
-      elf.behaviour = ChristmasBehaviour.walking;
-      world.advance(.12);
-      world.advance(.12);
+      advance(world, .4);
       expect(elf.location, 5);
       expect(elf.x, lessThan(0));
-      expect(identical(elf, world.actors[1]), isTrue);
-      expect(elf.carriedObject, 'red-gold');
-      expect(world.frame(elf), anyOf(10, 11));
-      advance(world, 9);
-      expect(elf.location, 5);
+      expect(partner.location, elf.location);
+      expect(identical(world.objects[object.id], object), isTrue);
+      for (var i = 0; i < 220 && object.carriers.isNotEmpty; i++) {
+        world.advance(.1);
+      }
+      expect(object.location, 5);
+      expect(object.carriers, isEmpty);
+      expect(object.reservedBy, isEmpty);
       expect(elf.carriedObject, isNull);
+      world.register(5, 'Daily XP', false);
+      world.register(5, 'Daily XP', true);
+      expect(world.objects[object.id]!.location, 5);
+      expect(world.objects.values.where((o) => o.id == object.id).length, 1);
+    },
+  );
+  test(
+    'scenery grows only for the relevant cast and holding a card freezes its work',
+    () {
+      final world = engine();
+      addTearDown(world.dispose);
+      expect(world.cardExtent(4), 160);
+      expect(world.cardExtent(5), 48);
+      world.actors.first.location = 5;
+      expect(world.cardExtent(4), 120);
+      expect(world.cardExtent(5), 160);
+      final elf = world.actors[1];
+      world.holdCard(4, true);
+      final position = elf.x;
+      advance(world, 5);
+      expect(elf.x, position);
+      world.holdCard(4, false);
+      world.register(4, 'Profile', false);
+      world.register(5, 'Daily XP', false);
+      world.register(8, 'Business', true);
+      expect(world.inCard(8).where((a) => a.kind == 'elf').length, 2);
+      expect(world.inCard(8).every((a) => a.x < 0), isTrue);
     },
   );
   test(
@@ -146,6 +187,11 @@ void main() {
       final atlas = await tester.runAsync(ChristmasWorldAtlas.load);
       expect(atlas, isNotNull);
       final world = engine();
+      advance(world, 10);
+      world.actors.first.x = .26;
+      for (final actor in world.actors.skip(1)) {
+        actor.location = 5;
+      }
       var speech = '';
       await tester.pumpWidget(
         MaterialApp(

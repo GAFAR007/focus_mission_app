@@ -85,6 +85,7 @@ flutter:
   assets:
     - assets/images/christmas/
     - assets/sounds/christmas/
+    - assets/sounds/christmas/voices/
     - assets/sounds/hurray.wav
     - assets/sounds/pong/
     - assets/music/pong/

@@ -59,19 +59,19 @@ class StudentSeasonalPreference {
   const StudentSeasonalPreference({
     this.theme = 'off',
     this.animationLevel = 'calm',
+    this.voicePack = 'off',
   });
   final String theme;
   final String animationLevel;
-  factory StudentSeasonalPreference.fromJson(Map<String, dynamic> json) =>
-      StudentSeasonalPreference(
-        theme: (json['theme'] ?? 'off').toString(),
-        animationLevel:
-            const [
-              'off',
-              'calm',
-              'interactive',
-            ].contains(json['animationLevel'])
-            ? json['animationLevel'].toString()
-            : 'calm',
-      );
+  final String voicePack;
+  factory StudentSeasonalPreference.fromJson(
+    Map<String, dynamic> json,
+  ) => StudentSeasonalPreference(
+    theme: (json['theme'] ?? 'off').toString(),
+    voicePack: json['voicePack'] == 'kokoro-free-v1' ? 'kokoro-free-v1' : 'off',
+    animationLevel:
+        const ['off', 'calm', 'interactive'].contains(json['animationLevel'])
+        ? json['animationLevel'].toString()
+        : 'calm',
+  );
 }

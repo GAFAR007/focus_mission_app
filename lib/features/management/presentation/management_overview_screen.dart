@@ -1559,6 +1559,7 @@ class _ManagementOverviewScreenState extends State<ManagementOverviewScreen> {
                             saveLabel: 'Save',
                           ),
                           StudentSeasonalThemePanel(
+                            allowVoiceStudio: true,
                             token: _session.token,
                             studentId: workspace.selectedStudent.id,
                             api: _api,

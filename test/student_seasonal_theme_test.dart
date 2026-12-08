@@ -17,6 +17,7 @@ import 'package:focus_mission_app/features/student/presentation/student_christma
 class _Api extends FocusMissionApi {
   final themes = <String, String>{'a': 'off', 'b': 'kindness'};
   final levels = <String, String>{};
+  final voices = <String, String>{};
   final writes = <String>[];
   bool fail = false;
   Completer<String>? pending;
@@ -29,6 +30,7 @@ class _Api extends FocusMissionApi {
     return StudentSeasonalPreference(
       theme: themes[studentId] ?? 'off',
       animationLevel: levels[studentId] ?? 'calm',
+      voicePack: voices[studentId] ?? 'off',
     );
   }
 
@@ -38,6 +40,7 @@ class _Api extends FocusMissionApi {
     required String studentId,
     required String theme,
     required String animationLevel,
+    String? voicePack,
   }) async {
     writes.add('$studentId:$theme');
     if (fail) throw Exception('synthetic unavailable');
@@ -47,22 +50,30 @@ class _Api extends FocusMissionApi {
         animationLevel: animationLevel,
       );
     }
+    if (voicePack != null) voices[studentId] = voicePack;
     themes[studentId] = theme;
     levels[studentId] = animationLevel;
     return StudentSeasonalPreference(
       theme: theme,
+      voicePack: voices[studentId] ?? 'off',
       animationLevel: animationLevel,
     );
   }
 }
 
-Future<void> _panel(WidgetTester tester, _Api api, {String id = 'a'}) async {
+Future<void> _panel(
+  WidgetTester tester,
+  _Api api, {
+  String id = 'a',
+  bool manager = false,
+}) async {
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
         body: SingleChildScrollView(
           child: StudentSeasonalThemePanel(
             token: 'synthetic',
+            allowVoiceStudio: manager,
             studentId: id,
             api: api,
           ),
@@ -95,6 +106,52 @@ Future<void> _chooseWinter(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'management auditions before explicit voice approval; teacher controls omit Voice Studio',
+    (tester) async {
+      final api = _Api();
+      await _panel(tester, api);
+      await tester.tap(find.text('Student appearance · Seasonal themes'));
+      await tester.pumpAndSettle();
+      expect(find.text('Voice Studio · Free recordings'), findsNothing);
+      await _panel(tester, api, manager: true);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Voice Studio · Free recordings'));
+      await tester.tap(find.text('Voice Studio · Free recordings'));
+      await tester.pumpAndSettle();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pumpAndSettle();
+      final approval = find.widgetWithText(
+        SwitchListTile,
+        'Approve free voices for this student',
+      );
+      await tester.ensureVisible(approval);
+      for (
+        var i = 0;
+        i < 20 && tester.widget<SwitchListTile>(approval).onChanged == null;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+      }
+      expect(tester.widget<SwitchListTile>(approval).onChanged, isNotNull);
+      await tester.tap(approval);
+      await tester.pumpAndSettle();
+      expect(api.writes, isEmpty);
+      final apply = find.byKey(const Key('apply_student_theme'));
+      await tester.ensureVisible(apply);
+      await tester.tap(apply);
+      await tester.pumpAndSettle();
+      expect(api.voices['a'], 'kokoro-free-v1');
+      expect(api.writes, ['a:off']);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('staff apply an animation-only change explicitly', (
     tester,
   ) async {
@@ -272,9 +329,19 @@ void main() {
           findsOneWidget,
         );
         expect(sounds, 0);
-        await tester.tap(find.byKey(const ValueKey('christmas_21_1')));
+        await tester.tap(
+          find.byKey(
+            ValueKey(
+              theme.id == 'christmas'
+                  ? 'world_object_tree_21'
+                  : 'christmas_21_1',
+            ),
+          ),
+        );
         await tester.pumpAndSettle();
-        expect(find.byIcon(Icons.auto_awesome_rounded), findsWidgets);
+        if (theme.id != 'christmas') {
+          expect(find.byIcon(Icons.auto_awesome_rounded), findsWidgets);
+        }
         expect(sounds, 0);
         expect(find.text('My mission'), findsOneWidget);
         expect(tester.takeException(), isNull);
