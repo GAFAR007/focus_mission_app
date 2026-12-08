@@ -313,7 +313,12 @@ class ChristmasWorldController extends ChangeNotifier {
     deliveries.add(job);
     object.reservedBy.addAll(helpers.map((a) => a.id));
     for (final helper in helpers) {
-      helper.activity = ChristmasActivity.presents;
+      // WHY: Helping is a visible activity, not a scheduling label immediately
+      // replaced by delivery; both helpers still share the same physical job.
+      helper.activity =
+          actor.activity == ChristmasActivity.help || helper != actor
+          ? ChristmasActivity.help
+          : ChristmasActivity.presents;
       helper.behaviour = ChristmasBehaviour.working;
       helper.destination = destination;
       helper.interactions = 0;
