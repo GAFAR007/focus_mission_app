@@ -1,6 +1,28 @@
 {
-  "version": "2.29.0",
+  "version": "2.30.0",
   "releases": [
+    {
+      "version": "2.30.0",
+      "previousVersion": "2.29.0",
+      "releasedAt": "2026-12-08T02:55:10.358Z",
+      "title": "Christmas surprises around your student space",
+      "changes": {
+        "new": [
+          "Some festive bells play a short Christmas tune."
+        ],
+        "improved": [
+          "Bells, trees and gifts appear at varied positions around student lesson, weekly, subject and report cards.",
+          "Trees burst into sparkles and return when tapped, with a still star response for reduced motion."
+        ],
+        "fixed": [
+          "Christmas bells now load the correct sound file and play on the first tap."
+        ]
+      },
+      "source": {
+        "frontend": "03f04784db23404acecf5880bafad2689bc7a5f7",
+        "backend": "c1d371ec2b01f3fabb97ed82b1bbee2ecb90a5f1"
+      }
+    },
     {
       "version": "2.29.0",
       "previousVersion": "2.28.0",
