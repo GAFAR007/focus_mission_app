@@ -7,6 +7,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:focus_mission_app/features/student/presentation/student_christmas_decorations.dart';
+import 'package:focus_mission_app/features/student/presentation/christmas_world_card.dart';
 import 'package:focus_mission_app/shared/widgets/soft_panel.dart';
 
 Future<void> _pump(
@@ -146,8 +147,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(missionTaps, 1);
       expect(
-        find.bySemanticsLabel('Santa gently clearing snow'),
-        findsOneWidget,
+        find.byType(ChristmasWorldCard),
+        findsNWidgets(2),
       );
       expect(tester.binding.hasScheduledFrame, isFalse);
       expect(tester.takeException(), isNull);

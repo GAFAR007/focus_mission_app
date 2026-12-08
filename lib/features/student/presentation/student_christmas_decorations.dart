@@ -7,6 +7,8 @@
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 import 'dart:async';
 import 'dart:math' as math;
+import 'christmas_world_controller.dart';
+import 'christmas_world_card.dart';
 import 'package:flutter/material.dart';
 import '../../../shared/widgets/soft_panel.dart';
 import '../../../shared/models/student_seasonal_theme.dart';
@@ -29,6 +31,9 @@ class StudentChristmasDecorations extends StatefulWidget {
     this.onBellTap,
     this.onTuneTap,
     this.ambient = true,
+    this.animationLevel = 'calm',
+    this.xp,
+    this.completedMissions,
   });
   final ChristmasHomeBuilder builder;
   final String? theme;
@@ -37,6 +42,8 @@ class StudentChristmasDecorations extends StatefulWidget {
   final VoidCallback? onBellTap;
   final VoidCallback? onTuneTap;
   final bool ambient;
+  final String animationLevel;
+  final int? xp, completedMissions;
   @override
   State<StudentChristmasDecorations> createState() =>
       _StudentChristmasDecorationsState();
@@ -44,7 +51,7 @@ class StudentChristmasDecorations extends StatefulWidget {
 
 class _StudentChristmasDecorationsState
     extends State<StudentChristmasDecorations>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final _snow = AnimationController(
     vsync: this,
     duration: const Duration(seconds: 24),
@@ -54,6 +61,63 @@ class _StudentChristmasDecorationsState
   int _giftCount = 0;
   String _message = 'Little surprises are tucked around your cards.';
   String _savedTheme = 'off';
+  String _staffLevel = 'calm';
+  String? _localLevel;
+  bool _voices = false, _effects = true;
+  ChristmasWorldAtlas? _atlas;
+  bool _atlasLoading = false;
+  late var _world = ChristmasWorldController(
+    firstName: widget.session?.user.name ?? '',
+  );
+  Duration _lastTick = Duration.zero;
+  bool _foreground = true;
+  double _worldDelta = 0;
+  bool get _christmas => _theme == 'christmas' && widget.ambient;
+  String get _ceiling =>
+      widget.theme != null ? widget.animationLevel : _staffLevel;
+  String get _level {
+    const levels = ['off', 'calm', 'interactive'];
+    final cap = levels.indexOf(_ceiling);
+    final local = levels.indexOf(_localLevel ?? _ceiling);
+    return levels[math.max(0, math.min(cap, local))];
+  }
+
+  Future<void> _loadAtlas() async {
+    if (!_christmas || _atlas != null || _atlasLoading) return;
+    _atlasLoading = true;
+    try {
+      final atlas = await ChristmasWorldAtlas.load();
+      if (!mounted) {
+        atlas.dispose();
+        return;
+      }
+      setState(() => _atlas = atlas);
+    } catch (error) {
+      debugPrint('Christmas character artwork unavailable: $error');
+      /* WHY: Optional artwork can never block the dashboard. */
+    } finally {
+      _atlasLoading = false;
+    }
+  }
+
+  void _tickWorld() {
+    final now = _snow.lastElapsedDuration ?? Duration.zero;
+    final seconds = (now - _lastTick).inMicroseconds / 1000000;
+    _lastTick = now;
+    // WHY: Throttle pose updates to 30fps; scrolling and learning retain priority.
+    if (seconds > 0 && _christmas) {
+      _worldDelta += seconds;
+      if (_worldDelta >= 1 / 30) {
+        _world.advance(_worldDelta);
+        _worldDelta = 0;
+      }
+    }
+  }
+
+  void _userSpeech(String text) {
+    if (_voices && text.isNotEmpty) _bell.speak(text);
+  }
+
   Timer? _refresh;
   int _request = 0;
   bool _loading = false;
@@ -63,11 +127,16 @@ class _StudentChristmasDecorationsState
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _snow.addListener(_tickWorld);
+    _staffLevel = widget.animationLevel;
     _loadTheme();
     // WHY: Staff activation/deactivation reaches an already open student page;
     // covered routes stay quiet and no learning/session state is modified.
     _refresh = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted && TickerMode.of(context) && !_loading) _loadTheme();
+      if (mounted && _foreground && TickerMode.of(context) && !_loading) {
+        _loadTheme();
+      }
     });
   }
 
@@ -78,21 +147,25 @@ class _StudentChristmasDecorationsState
     final request = ++_request;
     _loading = true;
     try {
-      final theme = await widget.api!.fetchStudentSeasonalTheme(
+      final preference = await widget.api!.fetchStudentSeasonalPreference(
         token: widget.session!.token,
         studentId: widget.session!.user.id,
       );
       if (!mounted || request != _request) return;
+      final theme = preference.theme;
       final safeTheme = StudentSeasonalTheme.find(theme) == null
           ? 'off'
           : theme;
-      if (safeTheme != _savedTheme) {
+      if (safeTheme != _savedTheme ||
+          preference.animationLevel != _staffLevel) {
         _bell.stop();
         setState(() {
           _savedTheme = safeTheme;
+          _staffLevel = preference.animationLevel;
           _message = 'Little surprises are tucked around your cards.';
         });
         _updateMotion();
+        _loadAtlas();
       }
     } catch (_) {
       // WHY: A decoration lookup must never prevent missions or reports loading.
@@ -110,11 +183,27 @@ class _StudentChristmasDecorationsState
   void didChangeDependencies() {
     super.didChangeDependencies();
     _updateMotion();
+    _loadAtlas();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (mounted) _updateMotion();
   }
 
   @override
   void didUpdateWidget(covariant StudentChristmasDecorations oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.session?.user.id != widget.session?.user.id) {
+      _world.dispose();
+      _world = ChristmasWorldController(
+        firstName: widget.session?.user.name ?? '',
+      );
+      _voices = false;
+      _localLevel = null;
+      _bell.stop();
+    }
     if (oldWidget.theme != widget.theme ||
         oldWidget.session?.token != widget.session?.token ||
         oldWidget.session?.user.id != widget.session?.user.id ||
@@ -125,15 +214,41 @@ class _StudentChristmasDecorationsState
       _loadTheme();
     }
     _updateMotion();
+    _loadAtlas();
+    if (widget.xp != null) {
+      _world.observeProgress(
+        xp: widget.xp!,
+        completed: widget.completedMissions ?? 0,
+      );
+    }
   }
 
   void _updateMotion() {
     // WHY: Optional decoration must respect both local pause and accessibility.
-    final visible = TickerMode.of(context);
+    final visible = _foreground && TickerMode.of(context);
     // WHY: A tune must stop when another route covers its student page.
     if (!visible) _bell.stop();
-    if (_enabled && widget.ambient && visible && !_paused && !_reducedMotion) {
-      if (!_snow.isAnimating) _snow.repeat();
+    _world.configure(
+      level: _christmas ? _level : 'off',
+      paused: _paused || !visible,
+      reducedMotion: _reducedMotion,
+    );
+    if (widget.xp != null) {
+      _world.observeProgress(
+        xp: widget.xp!,
+        completed: widget.completedMissions ?? 0,
+      );
+    }
+    if (_enabled &&
+        widget.ambient &&
+        visible &&
+        !_paused &&
+        !_reducedMotion &&
+        _level != 'off') {
+      if (!_snow.isAnimating) {
+        _lastTick = Duration.zero;
+        _snow.repeat();
+      }
     } else {
       _snow.stop();
     }
@@ -141,9 +256,13 @@ class _StudentChristmasDecorationsState
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _refresh?.cancel();
     _request++;
+    _snow.removeListener(_tickWorld);
     _snow.dispose();
+    _world.dispose();
+    _atlas?.dispose();
     _bell.dispose();
     super.dispose();
   }
@@ -165,6 +284,7 @@ class _StudentChristmasDecorationsState
   }
 
   void _play(bool melody) {
+    if (!_effects) return;
     final callback = melody ? widget.onTuneTap : widget.onBellTap;
     if (callback != null) {
       callback();
@@ -192,6 +312,99 @@ class _StudentChristmasDecorationsState
       'A fresh start can begin with one small step.',
     ];
     _notice(messages[_giftCount++ % messages.length]);
+  }
+
+  void _settings() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, refresh) => SafeArea(
+          child: SingleChildScrollView(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Christmas world',
+                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Choose what feels comfortable. Your teacher sets the maximum animation level.',
+                  ),
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<String>(
+                    initialValue: _level,
+                    decoration: const InputDecoration(labelText: 'Animations'),
+                    items: [
+                      for (final level in ['off', 'calm', 'interactive'].take(
+                        ['off', 'calm', 'interactive'].indexOf(_ceiling) + 1,
+                      ))
+                        DropdownMenuItem(
+                          value: level,
+                          child: Text(
+                            level == 'off'
+                                ? 'Off'
+                                : level == 'calm'
+                                ? 'Calm'
+                                : 'Interactive',
+                          ),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      setState(() => _localLevel = value);
+                      _updateMotion();
+                      refresh(() {});
+                    },
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Character voices'),
+                    subtitle: Text(
+                      _bell.supportsVoice
+                          ? 'Only after you greet a character'
+                          : 'Voices are unavailable on this device. Speech bubbles remain available.',
+                    ),
+                    value: _voices,
+                    onChanged: _bell.supportsVoice
+                        ? (value) {
+                            setState(() => _voices = value);
+                            if (!value) _bell.stopVoice();
+                            refresh(() {});
+                          }
+                        : null,
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Sound effects'),
+                    value: _effects,
+                    onChanged: (value) {
+                      setState(() => _effects = value);
+                      if (!value) _bell.stop();
+                      refresh(() {});
+                    },
+                  ),
+                  const Text(
+                    'Reduced-motion preferences are always respected.',
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(sheetContext),
+                    child: const Text('Done'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _header() => Container(
@@ -241,6 +454,12 @@ class _StudentChristmasDecorationsState
                 : Icons.pause_circle_outline_rounded,
           ),
         ),
+        if (_christmas)
+          IconButton(
+            tooltip: 'Christmas world settings',
+            onPressed: _settings,
+            icon: const Icon(Icons.tune_rounded),
+          ),
         if (_theme == 'christmas')
           IconButton(
             tooltip: 'Stop Christmas sound',
@@ -263,10 +482,13 @@ class _StudentChristmasDecorationsState
     }
     return _ChristmasScope(
       theme: _theme,
-      motion: !_paused && !_reducedMotion,
+      motion: !_paused && !_reducedMotion && _level != 'off',
       snow: _snow,
       onPlay: _play,
       onGift: _gift,
+      world: _christmas ? _world : null,
+      atlas: _atlas,
+      onSpeech: _userSpeech,
       child: Builder(
         builder: (context) => Stack(
           children: [
@@ -281,23 +503,7 @@ class _StudentChristmasDecorationsState
                 ),
               ),
             ),
-            widget.builder(
-              context,
-              _header(),
-              _theme != 'christmas'
-                  ? const SizedBox(height: 16)
-                  : Semantics(
-                      label: 'Santa gently clearing snow',
-                      image: true,
-                      child: SizedBox(
-                        height: 126,
-                        width: double.infinity,
-                        child: RepaintBoundary(
-                          child: CustomPaint(painter: _SantaSnowPainter(_snow)),
-                        ),
-                      ),
-                    ),
-            ),
+            widget.builder(context, _header(), const SizedBox(height: 16)),
           ],
         ),
       ),
@@ -313,15 +519,24 @@ class _ChristmasScope extends InheritedWidget {
     required this.snow,
     required this.onPlay,
     required this.onGift,
+    this.world,
+    this.atlas,
+    required this.onSpeech,
   });
   final bool motion;
   final String theme;
   final Animation<double> snow;
   final ValueChanged<bool> onPlay;
   final VoidCallback onGift;
+  final ChristmasWorldController? world;
+  final ChristmasWorldAtlas? atlas;
+  final ValueChanged<String> onSpeech;
   @override
   bool updateShouldNotify(_ChristmasScope oldWidget) =>
-      motion != oldWidget.motion || theme != oldWidget.theme;
+      motion != oldWidget.motion ||
+      theme != oldWidget.theme ||
+      atlas != oldWidget.atlas ||
+      world != oldWidget.world;
 }
 
 /// Keeps surprises and snow inside the existing card, with no outer frame.
@@ -332,11 +547,13 @@ class ChristmasScatter extends StatelessWidget {
     required this.seed,
     this.count = 3,
     this.compact = false,
+    this.label = 'Dashboard card',
   });
   final Widget child;
   final int seed;
   final int count;
   final bool compact;
+  final String label;
   @override
   Widget build(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<_ChristmasScope>();
@@ -352,6 +569,8 @@ class ChristmasScatter extends StatelessWidget {
 
   Widget _inside(_ChristmasScope scope, Widget content) {
     final variant = seed.abs() % 3;
+    final world = scope.world;
+    final hasWorld = world != null && !compact && world.level != 'off';
     Widget ornament(int index) => _ChristmasOrnament(
       key: ValueKey('christmas_${seed}_$index'),
       kind: index,
@@ -384,7 +603,7 @@ class ChristmasScatter extends StatelessWidget {
           Padding(
             padding: compact
                 ? const EdgeInsets.fromLTRB(0, 58, 0, 0)
-                : const EdgeInsets.only(top: 58, bottom: 48),
+                : EdgeInsets.only(top: 58, bottom: hasWorld ? 164 : 48),
             child: SizedBox(width: double.infinity, child: content),
           ),
           Positioned(
@@ -399,9 +618,23 @@ class ChristmasScatter extends StatelessWidget {
             right: variant == 1 ? null : 24,
             child: ornament(1),
           ),
+          if (hasWorld)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 160,
+              child: ChristmasWorldCard(
+                world: world,
+                seed: seed,
+                label: label,
+                atlas: scope.atlas,
+                onSpeech: scope.onSpeech,
+              ),
+            ),
           if (!compact && count >= 3)
             Positioned(
-              bottom: 0,
+              bottom: hasWorld ? 116 : 0,
               left: variant == 1 ? null : 38 + variant * 16,
               right: variant == 1 ? 40 : null,
               child: ornament(2),
@@ -890,125 +1123,4 @@ class _ChristmasTreePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ChristmasTreePainter oldDelegate) => false;
-}
-
-class _SantaSnowPainter extends CustomPainter {
-  _SantaSnowPainter(this.motion) : super(repaint: motion);
-  final Animation<double> motion;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final t = motion.value;
-    final forward = t < .5;
-    final travel = forward ? t * 2 : (1 - t) * 2;
-    final x = 12 + math.max(0, size.width - 112) * travel;
-    final snow = Paint()..color = const Color(0xFFF9FDFF);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(0, 111, size.width, 12),
-        const Radius.circular(6),
-      ),
-      snow,
-    );
-    // WHY: A low cleared path trails the shovel; the deeper snow stays ahead.
-    final bank = forward
-        ? Rect.fromLTRB(x + 88, 101, size.width, 122)
-        : Rect.fromLTRB(0, 101, x + 12, 122);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(bank, const Radius.circular(10)),
-      snow,
-    );
-    canvas.save();
-    canvas.translate(forward ? x : x + 100, 9);
-    if (!forward) canvas.scale(-1, 1);
-    canvas.translate(0, math.sin(t * math.pi * 20) * 1.3);
-    final red = Paint()..color = const Color(0xFFBD505A);
-    final ink = Paint()..color = const Color(0xFF36506B);
-    final white = Paint()..color = const Color(0xFFFFFFFF);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(17, 77, 15, 18),
-        const Radius.circular(5),
-      ),
-      ink,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(41, 77, 15, 18),
-        const Radius.circular(5),
-      ),
-      ink,
-    );
-    canvas.drawOval(const Rect.fromLTWH(13, 37, 48, 49), red);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(16, 69, 43, 8),
-        const Radius.circular(3),
-      ),
-      ink,
-    );
-    canvas.drawRect(
-      const Rect.fromLTWH(32, 69, 11, 8),
-      Paint()..color = const Color(0xFFECCB7D),
-    );
-    canvas.drawCircle(
-      const Offset(36, 29),
-      17,
-      Paint()..color = const Color(0xFFF1C3A4),
-    );
-    canvas.drawOval(const Rect.fromLTWH(18, 31, 36, 27), white);
-    canvas.drawCircle(
-      const Offset(36, 30),
-      4,
-      Paint()..color = const Color(0xFFD5917D),
-    );
-    canvas.drawCircle(const Offset(30, 24), 1.4, ink);
-    canvas.drawCircle(const Offset(42, 24), 1.4, ink);
-    canvas.drawPath(
-      Path()
-        ..moveTo(19, 16)
-        ..quadraticBezierTo(30, -5, 51, 9)
-        ..lineTo(56, 22)
-        ..quadraticBezierTo(42, 10, 19, 19)
-        ..close(),
-      red,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(17, 13, 37, 7),
-        const Radius.circular(4),
-      ),
-      white,
-    );
-    canvas.drawCircle(const Offset(57, 23), 5, white);
-    canvas.drawLine(
-      const Offset(52, 53),
-      const Offset(70, 65),
-      Paint()
-        ..color = red.color
-        ..strokeWidth = 12
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawCircle(const Offset(71, 65), 5, white);
-    canvas.drawLine(
-      const Offset(69, 58),
-      const Offset(87, 90),
-      Paint()
-        ..color = const Color(0xFF88775E)
-        ..strokeWidth = 4
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        const Rect.fromLTWH(78, 83, 20, 12),
-        const Radius.circular(3),
-      ),
-      Paint()..color = const Color(0xFF7CACC2),
-    );
-    canvas.drawCircle(const Offset(97, 90), 4, snow);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _SantaSnowPainter oldDelegate) =>
-      oldDelegate.motion != motion;
 }

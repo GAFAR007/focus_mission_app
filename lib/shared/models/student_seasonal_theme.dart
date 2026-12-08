@@ -53,3 +53,25 @@ class StudentSeasonalTheme {
       ? 'Any month'
       : months.map((m) => monthNames[m - 1]).join(' / ');
 }
+
+/// Staff-owned presentation preference. It never changes learning or rewards.
+class StudentSeasonalPreference {
+  const StudentSeasonalPreference({
+    this.theme = 'off',
+    this.animationLevel = 'calm',
+  });
+  final String theme;
+  final String animationLevel;
+  factory StudentSeasonalPreference.fromJson(Map<String, dynamic> json) =>
+      StudentSeasonalPreference(
+        theme: (json['theme'] ?? 'off').toString(),
+        animationLevel:
+            const [
+              'off',
+              'calm',
+              'interactive',
+            ].contains(json['animationLevel'])
+            ? json['animationLevel'].toString()
+            : 'calm',
+      );
+}

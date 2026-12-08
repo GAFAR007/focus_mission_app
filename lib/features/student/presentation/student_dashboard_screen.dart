@@ -236,6 +236,10 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
           return StudentChristmasDecorations(
             session: _session,
             api: _api,
+            xp: data.dashboard.student.xp,
+            completedMissions: data.dashboard.assignedMissions
+                .where((m) => m.assignmentStatus == 'completed')
+                .length,
             builder: (context, christmasOrnaments, santa) => Stack(
               children: [
                 SingleChildScrollView(
@@ -291,6 +295,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                       const SizedBox(height: 12),
                       ChristmasScatter(
                         seed: 4,
+                        label: 'Student profile and XP Journey',
                         child: ProgressHeroCard(
                           name: _session.user.name,
                           streakLabel: _journeyLabel(data.dashboard.student),
@@ -322,11 +327,13 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                       const SizedBox(height: AppSpacing.item),
                       ChristmasScatter(
                         seed: 5,
+                        label: 'Daily XP',
                         child: _DailyXpPanel(summary: data.dashboard.dailyXp),
                       ),
                       const SizedBox(height: AppSpacing.item),
                       ChristmasScatter(
                         seed: 6,
+                        label: 'Pong Challenge',
                         child: PongDashboardCard(token: _session.token),
                       ),
                       const SizedBox(height: AppSpacing.section),
@@ -422,6 +429,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                       const SizedBox(height: AppSpacing.item),
                       ChristmasScatter(
                         seed: 7,
+                        label: 'Available missions',
                         child: _AvailableMissionSummary(
                           missions: data.dashboard.assignedMissions,
                           onOpenSubject: (subjectId) {
@@ -496,6 +504,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                       const SizedBox(height: AppSpacing.item),
                       ChristmasScatter(
                         seed: 11,
+                        label: 'This week',
                         child: SoftPanel(
                           solid: true,
                           padding: const EdgeInsets.symmetric(
@@ -584,53 +593,61 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                             padding: const EdgeInsets.only(
                               bottom: AppSpacing.item,
                             ),
-                            child: SoftPanel(
-                              solid: true,
-                              padding: const EdgeInsets.all(AppSpacing.item),
-                              colors: [
-                                Colors.white.withValues(alpha: 0.92),
-                                AppPalette.teacherGradient.last.withValues(
-                                  alpha: 0.18,
-                                ),
-                              ],
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 36,
-                                    height: 36,
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF218579),
-                                      borderRadius: BorderRadius.circular(16),
-                                    ),
-                                    child: const Icon(
-                                      Icons.check_rounded,
-                                      color: Colors.white,
-                                    ),
+                            child: ChristmasScatter(
+                              seed:
+                                  100 +
+                                  data.dashboard.recentSessions.indexOf(
+                                    session,
                                   ),
-                                  const SizedBox(width: AppSpacing.item),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          session.subjectName,
-                                          style: Theme.of(
-                                            context,
-                                          ).textTheme.titleMedium,
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          '${session.sessionType} · ${session.completedQuestions} questions · ${session.focusScore}% focus',
-                                          style: Theme.of(
-                                            context,
-                                          ).textTheme.bodyMedium,
-                                        ),
-                                      ],
-                                    ),
+                              label: 'Recent activity',
+                              child: SoftPanel(
+                                solid: true,
+                                padding: const EdgeInsets.all(AppSpacing.item),
+                                colors: [
+                                  Colors.white.withValues(alpha: 0.92),
+                                  AppPalette.teacherGradient.last.withValues(
+                                    alpha: 0.18,
                                   ),
-                                  const _MiniPill(label: 'Nice work'),
                                 ],
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 36,
+                                      height: 36,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF218579),
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                      child: const Icon(
+                                        Icons.check_rounded,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                    const SizedBox(width: AppSpacing.item),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            session.subjectName,
+                                            style: Theme.of(
+                                              context,
+                                            ).textTheme.titleMedium,
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            '${session.sessionType} · ${session.completedQuestions} questions · ${session.focusScore}% focus',
+                                            style: Theme.of(
+                                              context,
+                                            ).textTheme.bodyMedium,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const _MiniPill(label: 'Nice work'),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -2330,6 +2347,9 @@ class _StudentCardGrid extends StatelessWidget {
               width: width,
               child: ChristmasScatter(
                 seed: maxColumns * 10 + i,
+                label: maxColumns == 2
+                    ? (i == 0 ? 'Morning session' : 'Afternoon session')
+                    : 'My Subjects',
                 child: children[i],
               ),
             ),

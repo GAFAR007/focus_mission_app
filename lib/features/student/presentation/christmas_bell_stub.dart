@@ -9,6 +9,10 @@ import 'package:audioplayers/audioplayers.dart';
 
 class ChristmasBell {
   AudioPlayer? _player;
+  // WHY: Native targets retain visible speech without introducing a new TTS SDK.
+  bool get supportsVoice => false;
+  void speak(String text) {}
+  void stopVoice() {}
   Future<bool> ring({bool melody = false}) async {
     try {
       final player = _player ??= AudioPlayer();

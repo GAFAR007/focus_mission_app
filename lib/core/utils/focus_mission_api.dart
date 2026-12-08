@@ -17,6 +17,7 @@
 import 'dart:convert';
 import 'dart:math';
 import '../../shared/models/xp_journey.dart';
+import '../../shared/models/student_seasonal_theme.dart';
 
 import 'package:http/http.dart' as http;
 
@@ -268,6 +269,23 @@ class FocusMissionApi {
       body: {'theme': theme},
     );
     return (json['theme'] ?? 'off').toString();
+  }
+
+  Future<StudentSeasonalPreference> fetchStudentSeasonalPreference({
+    required String token, required String studentId,
+  }) async => StudentSeasonalPreference.fromJson(await _requestJson(
+    'GET', '/auth/students/$studentId/seasonal-theme', token: token,
+  ));
+
+  Future<StudentSeasonalPreference> saveStudentSeasonalPreference({
+    required String token, required String studentId, required String theme,
+    required String animationLevel,
+  }) async {
+    // WHY: The server owns the staff ceiling; a learner may only reduce motion.
+    return StudentSeasonalPreference.fromJson(await _requestJson(
+      'PATCH', '/auth/students/$studentId/seasonal-theme', token: token,
+      body: {'theme': theme, 'animationLevel': animationLevel},
+    ));
   }
 
   Future<List<StudentSummary>> fetchStudents({required String token}) async {

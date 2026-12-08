@@ -31,7 +31,19 @@ class ChristmasBell {
     }
   }
 
+  bool get supportsVoice => html.window.speechSynthesis != null;
+  void speak(String text) {
+    if (!supportsVoice) return;
+    try {
+      final synth = html.window.speechSynthesis;
+      synth?.cancel();
+      synth?.speak(html.SpeechSynthesisUtterance(text)..lang = 'en-GB'..rate = .9..pitch = .9..volume = .45);
+    } catch (_) { /* WHY: Speech bubbles remain the accessible primary feedback. */ }
+  }
+  void stopVoice() => html.window.speechSynthesis?.cancel();
+
   void stop() {
+    stopVoice();
     _audio.pause();
     _tune.pause();
   }

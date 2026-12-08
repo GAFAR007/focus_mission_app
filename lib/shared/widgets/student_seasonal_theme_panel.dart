@@ -32,6 +32,7 @@ class _StudentSeasonalThemePanelState extends State<StudentSeasonalThemePanel> {
   int _month = 0;
   String? _theme;
   String? _choice;
+  String _level = 'calm', _levelChoice = 'calm';
   String? _error;
   bool _busy = true;
   List<StudentSeasonalTheme> get _themes =>
@@ -62,14 +63,15 @@ class _StudentSeasonalThemePanelState extends State<StudentSeasonalThemePanel> {
       _error = null;
     });
     try {
-      final theme = await _api.fetchStudentSeasonalTheme(
+      final preference = await _api.fetchStudentSeasonalPreference(
         token: widget.token,
         studentId: widget.studentId,
       );
       if (!mounted || request != _request) return;
       setState(() {
-        _theme = theme;
-        _choice = _visibleChoice(theme);
+        _theme = preference.theme;
+        _choice = _visibleChoice(preference.theme);
+        _level = _levelChoice = preference.animationLevel;
       });
     } catch (_) {
       if (mounted && request == _request) {
@@ -88,16 +90,18 @@ class _StudentSeasonalThemePanelState extends State<StudentSeasonalThemePanel> {
       _error = null;
     });
     try {
-      final theme = await _api.saveStudentSeasonalTheme(
+      final preference = await _api.saveStudentSeasonalPreference(
         token: widget.token,
         studentId: widget.studentId,
         theme: _choice!,
+        animationLevel: _levelChoice,
       );
       // WHY: A response for the previous student must never update this card.
       if (!mounted || request != _request) return;
       setState(() {
-        _theme = theme;
-        _choice = _visibleChoice(theme);
+        _theme = preference.theme;
+        _choice = _visibleChoice(preference.theme);
+        _level = _levelChoice = preference.animationLevel;
       });
     } catch (_) {
       if (mounted && request == _request) {
@@ -171,13 +175,40 @@ class _StudentSeasonalThemePanelState extends State<StudentSeasonalThemePanel> {
               : (theme) => setState(() => _choice = theme),
         ),
         const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          key: ValueKey('seasonal_animation_$_request-$_level'),
+          initialValue: _levelChoice,
+          decoration: const InputDecoration(labelText: 'Animation limit'),
+          items: const [
+            DropdownMenuItem(
+              value: 'off',
+              child: Text('Off · Still decorations'),
+            ),
+            DropdownMenuItem(
+              value: 'calm',
+              child: Text('Calm · Gentle movement'),
+            ),
+            DropdownMenuItem(
+              value: 'interactive',
+              child: Text('Interactive · Christmas world'),
+            ),
+          ],
+          isExpanded: true,
+          onChanged: _busy || _theme == null
+              ? null
+              : (value) => setState(() => _levelChoice = value!),
+        ),
+        const SizedBox(height: 12),
         const Text(
           'Choose a theme and apply it for this student. Month filtering is a suggestion; staff can activate any available theme. Students keep pause and sound controls.',
         ),
         const SizedBox(height: 12),
         FilledButton.icon(
           key: const Key('apply_student_theme'),
-          onPressed: _busy || _choice == null || _choice == _theme
+          onPressed:
+              _busy ||
+                  _choice == null ||
+                  (_choice == _theme && _levelChoice == _level)
               ? null
               : _save,
           icon: const Icon(Icons.check_rounded),

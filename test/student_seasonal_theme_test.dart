@@ -16,28 +16,43 @@ import 'package:focus_mission_app/features/student/presentation/student_christma
 
 class _Api extends FocusMissionApi {
   final themes = <String, String>{'a': 'off', 'b': 'kindness'};
+  final levels = <String, String>{};
   final writes = <String>[];
   bool fail = false;
   Completer<String>? pending;
   @override
-  Future<String> fetchStudentSeasonalTheme({
+  Future<StudentSeasonalPreference> fetchStudentSeasonalPreference({
     required String token,
     required String studentId,
   }) async {
     if (fail) throw Exception('synthetic unavailable');
-    return themes[studentId] ?? 'off';
+    return StudentSeasonalPreference(
+      theme: themes[studentId] ?? 'off',
+      animationLevel: levels[studentId] ?? 'calm',
+    );
   }
 
   @override
-  Future<String> saveStudentSeasonalTheme({
+  Future<StudentSeasonalPreference> saveStudentSeasonalPreference({
     required String token,
     required String studentId,
     required String theme,
+    required String animationLevel,
   }) async {
     writes.add('$studentId:$theme');
     if (fail) throw Exception('synthetic unavailable');
-    if (pending != null) return pending!.future;
-    return themes[studentId] = theme;
+    if (pending != null) {
+      return StudentSeasonalPreference(
+        theme: await pending!.future,
+        animationLevel: animationLevel,
+      );
+    }
+    themes[studentId] = theme;
+    levels[studentId] = animationLevel;
+    return StudentSeasonalPreference(
+      theme: theme,
+      animationLevel: animationLevel,
+    );
   }
 }
 
@@ -67,13 +82,75 @@ Future<void> _allMonths(WidgetTester tester) async {
 
 Future<void> _chooseWinter(WidgetTester tester) async {
   await _allMonths(tester);
-  await tester.tap(find.byType(DropdownButtonFormField<String>));
+  await tester.tap(
+    find.byWidgetPredicate(
+      (w) =>
+          w is DropdownButtonFormField<String> &&
+          w.key.toString().contains('seasonal_theme_choice'),
+    ),
+  );
   await tester.pumpAndSettle();
   await tester.tap(find.text('Winter sparkle · January').last);
   await tester.pumpAndSettle();
 }
 
 void main() {
+  testWidgets('staff apply an animation-only change explicitly', (
+    tester,
+  ) async {
+    final api = _Api();
+    await _panel(tester, api);
+    await tester.tap(find.text('Student appearance · Seasonal themes'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) =>
+            w is DropdownButtonFormField<String> &&
+            w.key.toString().contains('seasonal_animation_'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Interactive · Christmas world').last);
+    await tester.pumpAndSettle();
+    expect(api.writes, isEmpty);
+    await tester.tap(find.byKey(const Key('apply_student_theme')));
+    await tester.pumpAndSettle();
+    expect(api.levels['a'], 'interactive');
+    expect(api.themes['a'], 'off');
+  });
+  testWidgets(
+    'student can reduce but cannot exceed the staff animation limit',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MediaQuery(
+              data: const MediaQueryData(disableAnimations: true),
+              child: StudentChristmasDecorations(
+                theme: 'christmas',
+                animationLevel: 'calm',
+                builder: (_, header, footer) =>
+                    Column(children: [header, footer]),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Christmas world settings'));
+      await tester.pumpAndSettle();
+      final dropdown = tester.widget<DropdownButton<String>>(
+        find.byType(DropdownButton<String>),
+      );
+      expect(dropdown.items!.map((i) => i.value), ['off', 'calm']);
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Off').last);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
   test('all twelve month filters have a finished neutral fallback', () {
     for (var month = 1; month <= 12; month++) {
       final themes = StudentSeasonalTheme.forMonth(month).map((t) => t.id);
@@ -100,7 +177,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(api.writes, ['a:winter']);
       expect(find.text('Active: Winter sparkle'), findsOneWidget);
-      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) =>
+              w is DropdownButtonFormField<String> &&
+              w.key.toString().contains('seasonal_theme_choice'),
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Off · No decorations').last);
       await tester.pumpAndSettle();
