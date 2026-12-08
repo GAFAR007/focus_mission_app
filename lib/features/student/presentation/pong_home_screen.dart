@@ -1,7 +1,8 @@
 /**
  * WHAT: Student Pong dashboard card and sequential computer level picker.
  * WHY: Students see saved progress and one clear next challenge.
- * HOW: Render server permissions/unlocks and refresh after every arena visit.
+ * HOW: Render server permissions/unlocks and refresh after every arena visit;
+ * keep optional seasonal decoration inside the existing dashboard card.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
@@ -9,6 +10,7 @@ import 'package:flutter/material.dart';
 import '../../../core/constants/app_palette.dart';
 import '../../../core/utils/pong_api.dart';
 import '../../../shared/models/pong_models.dart';
+import '../../../shared/widgets/soft_panel.dart';
 import 'pong_theme.dart';
 import 'pong_audio.dart';
 import 'pong_audio_controls.dart';
@@ -46,85 +48,90 @@ class _PongDashboardCardState extends State<PongDashboardCard> {
 
   @override
   Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(22),
-      child: FutureBuilder<PongProfile>(
-        future: _future,
-        builder: (context, snapshot) {
-          final profile = snapshot.data;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Icon(
-                    Icons.sports_esports_rounded,
-                    color: AppPalette.navy,
-                    size: 30,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Pong Challenge',
-                      style: Theme.of(context).textTheme.titleLarge,
+    // WHY: Match other student cards without adding a second outer surface.
+    clipBehavior: Clip.antiAlias,
+    child: SoftPanelContentDecoration.wrap(
+      context,
+      Padding(
+        padding: const EdgeInsets.all(22),
+        child: FutureBuilder<PongProfile>(
+          future: _future,
+          builder: (context, snapshot) {
+            final profile = snapshot.data;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.sports_esports_rounded,
+                      color: AppPalette.navy,
+                      size: 30,
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (profile == null) ...[
-                Text(
-                  snapshot.hasError
-                      ? 'Pong is temporarily unavailable.'
-                      : 'Loading game progress…',
-                ),
-                if (snapshot.hasError)
-                  TextButton(
-                    onPressed: () => setState(() => _future = _api.me()),
-                    child: const Text('Retry'),
-                  ),
-              ] else ...[
-                Text(
-                  'Level ${profile.progress.highestUnlocked} / 15 · Best rally ${profile.progress.bestRally} · Student wins ${profile.progress.multiplayerWins}',
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Pong Challenge',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 12),
-                LinearProgressIndicator(
-                  value: profile.progress.completedLevels.length / 15,
-                  minHeight: 6,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                const SizedBox(height: 16),
-                if (!profile.access.enabled)
-                  const Text(
-                    'Your teacher has turned Pong off for now. Your progress is saved.',
-                  )
-                else
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: [
-                      FilledButton.icon(
-                        onPressed: profile.access.computer
-                            ? () => _open(true)
-                            : null,
-                        icon: const Icon(Icons.smart_toy_outlined),
-                        label: const Text('Play Computer'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed:
-                            profile.access.battles &&
-                                profile.access.lobbyVisible
-                            ? () => _open(false)
-                            : null,
-                        icon: const Icon(Icons.people_outline),
-                        label: const Text('Play Student'),
-                      ),
-                    ],
+                if (profile == null) ...[
+                  Text(
+                    snapshot.hasError
+                        ? 'Pong is temporarily unavailable.'
+                        : 'Loading game progress…',
                   ),
+                  if (snapshot.hasError)
+                    TextButton(
+                      onPressed: () => setState(() => _future = _api.me()),
+                      child: const Text('Retry'),
+                    ),
+                ] else ...[
+                  Text(
+                    'Level ${profile.progress.highestUnlocked} / 15 · Best rally ${profile.progress.bestRally} · Student wins ${profile.progress.multiplayerWins}',
+                  ),
+                  const SizedBox(height: 12),
+                  LinearProgressIndicator(
+                    value: profile.progress.completedLevels.length / 15,
+                    minHeight: 6,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  const SizedBox(height: 16),
+                  if (!profile.access.enabled)
+                    const Text(
+                      'Your teacher has turned Pong off for now. Your progress is saved.',
+                    )
+                  else
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: profile.access.computer
+                              ? () => _open(true)
+                              : null,
+                          icon: const Icon(Icons.smart_toy_outlined),
+                          label: const Text('Play Computer'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed:
+                              profile.access.battles &&
+                                  profile.access.lobbyVisible
+                              ? () => _open(false)
+                              : null,
+                          icon: const Icon(Icons.people_outline),
+                          label: const Text('Play Student'),
+                        ),
+                      ],
+                    ),
+                ],
               ],
-            ],
-          );
-        },
+            );
+          },
+        ),
       ),
     ),
   );

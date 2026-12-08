@@ -8,6 +8,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../../shared/widgets/soft_panel.dart';
 import 'christmas_bell_stub.dart'
     if (dart.library.html) 'christmas_bell_web.dart'
     as bell;
@@ -194,6 +195,7 @@ class _StudentChristmasDecorationsState
     }
     return _ChristmasScope(
       motion: !_paused && !_reducedMotion,
+      snow: _snow,
       onPlay: _play,
       onGift: _gift,
       child: Builder(
@@ -234,10 +236,12 @@ class _ChristmasScope extends InheritedWidget {
   const _ChristmasScope({
     required super.child,
     required this.motion,
+    required this.snow,
     required this.onPlay,
     required this.onGift,
   });
   final bool motion;
+  final Animation<double> snow;
   final ValueChanged<bool> onPlay;
   final VoidCallback onGift;
   @override
@@ -245,7 +249,7 @@ class _ChristmasScope extends InheritedWidget {
       motion != oldWidget.motion;
 }
 
-/// A clear perimeter for two or three scattered, independently tappable surprises.
+/// Keeps surprises and snow inside the existing card, with no outer frame.
 class ChristmasScatter extends StatelessWidget {
   const ChristmasScatter({
     super.key,
@@ -262,60 +266,67 @@ class ChristmasScatter extends StatelessWidget {
   Widget build(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<_ChristmasScope>();
     if (scope == null) return child;
+    if (compact) return _inside(scope, child);
+    // WHY: The descendant panel owns its fill and width. Decorating its content
+    // avoids a second frame or alternating left/right gutters around the card.
+    return SoftPanelContentDecoration(
+      builder: (content) => _inside(scope, content),
+      child: child,
+    );
+  }
+
+  Widget _inside(_ChristmasScope scope, Widget content) {
     final variant = seed.abs() % 3;
-    // WHY: These reserved perimeter areas keep every ornament off text/buttons.
-    final inset = compact
-        ? const EdgeInsets.fromLTRB(8, 8, 80, 8)
-        : variant == 2
-        ? const EdgeInsets.fromLTRB(8, 70, 8, 50)
-        : variant == 0
-        ? const EdgeInsets.fromLTRB(8, 48, 56, 50)
-        : const EdgeInsets.fromLTRB(56, 48, 8, 50);
     Widget ornament(int index) => _ChristmasOrnament(
       key: ValueKey('christmas_${seed}_$index'),
       kind: index,
       melody: seed.isOdd,
       rotation: (seed % 5 - 2) * .07,
     );
-    return Container(
-      key: ValueKey('christmas_scatter_$seed'),
-      constraints: BoxConstraints(minHeight: compact ? 116 : 0),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF7FBFC),
-        borderRadius: BorderRadius.circular(24),
-      ),
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(22),
       child: Stack(
+        key: ValueKey('christmas_scatter_$seed'),
         children: [
-          Padding(padding: inset, child: child),
-          if (compact) ...[
-            Positioned(top: 0, right: 4, child: ornament(0)),
-            Positioned(bottom: 0, right: 22, child: ornament(1)),
-          ] else ...[
-            Positioned(
-              top: variant == 2 ? 0 : 2,
-              left: variant == 1 ? null : 10,
-              right: variant == 1 ? 12 : null,
-              child: ornament(0),
-            ),
-            if (variant == 2)
-              Positioned(top: 20, right: 14, child: ornament(1))
-            else
-              Positioned.fill(
-                child: Align(
-                  alignment: variant == 0
-                      ? const Alignment(1, -.15)
-                      : const Alignment(-1, .2),
-                  child: ornament(1),
+          Positioned.fill(
+            child: IgnorePointer(
+              key: ValueKey('christmas_card_snow_$seed'),
+              child: ExcludeSemantics(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _SnowPainter(scope.snow, inside: true),
+                  ),
                 ),
               ),
-            if (count >= 3)
-              Positioned(
-                bottom: 0,
-                left: variant == 1 ? null : 36 + (seed.abs() % 3) * 16,
-                right: variant == 1 ? 24 : null,
-                child: ornament(2),
-              ),
-          ],
+            ),
+          ),
+          // WHY: Equal horizontal insets keep content aligned for every seed.
+          // Short interior bands keep ornaments off reading and action areas.
+          Padding(
+            padding: compact
+                ? const EdgeInsets.fromLTRB(0, 58, 0, 0)
+                : const EdgeInsets.only(top: 58, bottom: 48),
+            child: SizedBox(width: double.infinity, child: content),
+          ),
+          Positioned(
+            top: variant == 2 ? 0 : 4,
+            left: variant == 1 ? null : 12,
+            right: variant == 1 ? 16 : null,
+            child: ornament(0),
+          ),
+          Positioned(
+            top: variant == 2 ? 10 : 0,
+            left: variant == 1 ? 24 : null,
+            right: variant == 1 ? null : 24,
+            child: ornament(1),
+          ),
+          if (!compact && count >= 3)
+            Positioned(
+              bottom: 0,
+              left: variant == 1 ? null : 38 + variant * 16,
+              right: variant == 1 ? 40 : null,
+              child: ornament(2),
+            ),
         ],
       ),
     );
@@ -505,20 +516,22 @@ class _OrnamentBurstPainter extends CustomPainter {
 }
 
 class _SnowPainter extends CustomPainter {
-  _SnowPainter(this.motion) : super(repaint: motion);
+  _SnowPainter(this.motion, {this.inside = false}) : super(repaint: motion);
   final Animation<double> motion;
+  final bool inside;
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
       ..color = const Color(0xFFCEE6F6).withValues(alpha: .6);
-    // WHY: Sparse, slow flakes stay behind opaque cards and never catch taps.
-    for (var i = 0; i < 24; i++) {
+    // WHY: Sparse, slow interior flakes sit above the fill but behind content.
+    // The enclosing IgnorePointer preserves every reading and action target.
+    for (var i = 0; i < (inside ? 14 : 24); i++) {
       final x =
           ((i * .6180339 + math.sin(motion.value * math.pi * 2 + i) * .015) %
               1) *
           size.width;
       final y = ((i * .173 + motion.value) % 1) * size.height;
-      final radius = 1.5 + i % 3;
+      final radius = inside ? 1.3 + i % 2 : 1.5 + i % 3;
       canvas.drawCircle(Offset(x, y), radius, paint);
       if (i % 5 == 0) {
         final stroke = Paint()
@@ -532,7 +545,7 @@ class _SnowPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SnowPainter oldDelegate) =>
-      oldDelegate.motion != motion;
+      oldDelegate.motion != motion || oldDelegate.inside != inside;
 }
 
 class _ChristmasTreePainter extends CustomPainter {

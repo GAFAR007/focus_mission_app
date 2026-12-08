@@ -14,7 +14,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:focus_mission_app/core/theme/app_theme.dart';
 import 'package:focus_mission_app/core/utils/focus_mission_api.dart';
 import 'package:focus_mission_app/features/student/presentation/student_dashboard_screen.dart';
-import 'package:focus_mission_app/features/student/presentation/student_christmas_decorations.dart';
 import 'package:focus_mission_app/features/student/presentation/student_subject_report_screen.dart';
 import 'package:focus_mission_app/features/student/presentation/student_result_report_screen.dart';
 import 'package:focus_mission_app/features/student/presentation/flexible_learning_helper_sheet.dart';
@@ -375,12 +374,12 @@ void main() {
       expect(find.text('View subject report'), findsNWidgets(3));
       expect(find.text('Open latest result'), findsNWidgets(3));
       expect(find.text('Helper'), findsOneWidget);
-      // WHY: Scattered ornaments vary inside cards; compare the aligned outer cards.
+      // WHY: Compare actual painted panels, not a surrounding decoration wrapper.
       Offset cardPosition(String label) => tester.getTopLeft(
         find
             .ancestor(
               of: find.text(label).first,
-              matching: find.byType(ChristmasScatter),
+              matching: find.byType(SoftPanel),
             )
             .first,
       );

@@ -8,7 +8,8 @@
  * HOW:
  * Render a decorated container with gradient fill, rounded corners, and soft
  * shadow around the child widget, or an opt-in solid bordered surface for
- * compact dashboards without changing existing callers.
+ * compact dashboards. An optional scoped content decorator paints inside the
+ * existing surface, preserving its width, fill and normal content padding.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
@@ -17,6 +18,31 @@ import 'package:flutter/material.dart';
 import '../../core/constants/app_palette.dart';
 import '../../core/constants/app_spacing.dart';
 import '../../core/theme/app_theme.dart';
+
+/// Optional presentation within a panel; nested panels keep their own layout.
+class SoftPanelContentDecoration extends InheritedWidget {
+  const SoftPanelContentDecoration({
+    super.key,
+    required super.child,
+    required this.builder,
+  });
+
+  final Widget Function(Widget child)? builder;
+
+  static Widget wrap(BuildContext context, Widget child) {
+    final decoration = context
+        .dependOnInheritedWidgetOfExactType<SoftPanelContentDecoration>();
+    if (decoration?.builder == null) return child;
+    // WHY: Decorate the actual surface once, not each nested reading panel.
+    return decoration!.builder!(
+      SoftPanelContentDecoration(builder: null, child: child),
+    );
+  }
+
+  @override
+  bool updateShouldNotify(SoftPanelContentDecoration oldWidget) =>
+      builder != oldWidget.builder;
+}
 
 class SoftPanel extends StatelessWidget {
   const SoftPanel({
@@ -61,7 +87,6 @@ class SoftPanel extends StatelessWidget {
         : null;
     return Container(
       margin: margin,
-      padding: padding,
       decoration: BoxDecoration(
         color: fill ?? (solid ? (colors?.first ?? AppPalette.surface) : null),
         gradient: solid || fill != null
@@ -108,7 +133,10 @@ class SoftPanel extends StatelessWidget {
                 ),
               ],
       ),
-      child: child,
+      child: SoftPanelContentDecoration.wrap(
+        context,
+        Padding(padding: padding, child: child),
+      ),
     );
   }
 }

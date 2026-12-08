@@ -7,6 +7,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:focus_mission_app/features/student/presentation/student_christmas_decorations.dart';
+import 'package:focus_mission_app/shared/widgets/soft_panel.dart';
 
 Future<void> _pump(
   WidgetTester tester, {
@@ -31,14 +32,16 @@ Future<void> _pump(
                   ornaments,
                   ChristmasScatter(
                     seed: 20,
-                    child: TextButton(
-                      onPressed: mission ?? () {},
-                      child: const Text('Open my mission'),
+                    child: SoftPanel(
+                      child: TextButton(
+                        onPressed: mission ?? () {},
+                        child: const Text('Open my mission'),
+                      ),
                     ),
                   ),
                   const ChristmasScatter(
                     seed: 21,
-                    child: Text('My subject report'),
+                    child: SoftPanel(child: Text('My subject report')),
                   ),
                   santa,
                 ],
@@ -53,6 +56,49 @@ Future<void> _pump(
 }
 
 void main() {
+  testWidgets(
+    'real card surfaces stay full width with interior snow and clear content',
+    (tester) async {
+      await _pump(tester);
+      final first = tester.getRect(
+        find.byKey(const ValueKey('christmas_scatter_20')),
+      );
+      final second = tester.getRect(
+        find.byKey(const ValueKey('christmas_scatter_21')),
+      );
+      // The existing one-pixel panel border remains around its interior.
+      expect(first.left, 1);
+      expect(
+        first.width,
+        tester.view.physicalSize.width / tester.view.devicePixelRatio - 2,
+      );
+      expect(second.left, first.left);
+      expect(second.width, first.width);
+      for (final seed in [20, 21]) {
+        final surface = tester.getRect(
+          find.byKey(ValueKey('christmas_scatter_$seed')),
+        );
+        final snowFinder = find.byKey(ValueKey('christmas_card_snow_$seed'));
+        expect(tester.getRect(snowFinder), surface);
+        expect(tester.widget<IgnorePointer>(snowFinder).ignoring, isTrue);
+        for (var i = 0; i < 3; i++) {
+          final ornament = tester.getRect(
+            find.byKey(ValueKey('christmas_${seed}_$i')),
+          );
+          expect(surface.contains(ornament.topLeft), isTrue);
+          expect(
+            surface.contains(ornament.bottomRight - const Offset(.01, .01)),
+            isTrue,
+          );
+          final content = tester.getRect(
+            find.text(seed == 20 ? 'Open my mission' : 'My subject report'),
+          );
+          expect(ornament.overlaps(content), isFalse);
+        }
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets(
     'scattered bells and tunes play only on taps; gifts preserve mission actions',
     (tester) async {
