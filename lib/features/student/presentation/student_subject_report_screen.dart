@@ -20,6 +20,7 @@ import '../../../shared/models/focus_mission_models.dart';
 import '../../../shared/widgets/focus_scaffold.dart';
 import '../../../shared/widgets/soft_panel.dart';
 import 'student_result_report_screen.dart';
+import 'student_christmas_decorations.dart';
 
 Color _subjectReportParseColor(String? value) {
   final raw = (value ?? '').trim();
@@ -118,7 +119,8 @@ class StudentSubjectReportScreen extends StatefulWidget {
       _StudentSubjectReportScreenState();
 }
 
-class _StudentSubjectReportScreenState extends State<StudentSubjectReportScreen> {
+class _StudentSubjectReportScreenState
+    extends State<StudentSubjectReportScreen> {
   late final FocusMissionApi _api;
   late Future<StudentSubjectReportData> _future;
 
@@ -183,78 +185,96 @@ class _StudentSubjectReportScreenState extends State<StudentSubjectReportScreen>
           final requiredCount = report.certification.requiredTaskCodes.length;
           final remaining = report.certification.remainingTaskCodes;
 
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSpacing.screen),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _StudentSubjectHeader(
-                  title: report.subject.name,
-                  subtitle: 'Subject report',
-                  onBack: () => Navigator.of(context).pop(),
-                ),
-                const SizedBox(height: AppSpacing.section),
-                SoftPanel(
-                  colors: [
-                    subjectColor.withValues(alpha: 0.22),
-                    Colors.white.withValues(alpha: 0.82),
-                  ],
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 64,
-                        height: 64,
-                        decoration: BoxDecoration(
-                          color: subjectColor,
-                          borderRadius: BorderRadius.circular(22),
-                        ),
-                        child: Icon(
-                          _subjectReportIcon(report.subject.name, report.subject.icon ?? ''),
-                          color: Colors.white,
-                          size: 30,
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.item),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              report.subject.name,
-                              style: Theme.of(context).textTheme.headlineSmall,
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              report.certification.certificateUnlocked
-                                  ? 'Certificate unlocked for this subject.'
-                                  : report.certification.certificationEnabled
-                                      ? '$passedCount of $requiredCount task focuses passed. ${remaining.isEmpty ? 'Teacher review may still be pending.' : 'Still needed: ${remaining.join(', ')}'}'
-                                      : 'Assessment history and completed mission results are ready here.',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodyLarge
-                                  ?.copyWith(color: AppPalette.textMuted),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+          return StudentChristmasDecorations(
+            builder: (context, ornaments, santa) => SingleChildScrollView(
+              padding: const EdgeInsets.all(AppSpacing.screen),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ornaments,
+                  _StudentSubjectHeader(
+                    title: report.subject.name,
+                    subtitle: 'Subject report',
+                    onBack: () => Navigator.of(context).pop(),
                   ),
-                ),
-                const SizedBox(height: AppSpacing.section),
-                _StudentCertificationPanel(
-                  certification: report.certification,
-                  onOpenResult: _openResult,
-                ),
-                const SizedBox(height: AppSpacing.section),
-                _StudentAssessmentPanel(progress: report.assessmentProgress),
-                const SizedBox(height: AppSpacing.section),
-                _StudentMissionHistoryPanel(
-                  history: report.missionHistory,
-                  onOpenResult: _openResult,
-                ),
-              ],
+                  const SizedBox(height: AppSpacing.section),
+                  SoftPanel(
+                    colors: [
+                      subjectColor.withValues(alpha: 0.22),
+                      Colors.white.withValues(alpha: 0.82),
+                    ],
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 64,
+                          height: 64,
+                          decoration: BoxDecoration(
+                            color: subjectColor,
+                            borderRadius: BorderRadius.circular(22),
+                          ),
+                          child: Icon(
+                            _subjectReportIcon(
+                              report.subject.name,
+                              report.subject.icon ?? '',
+                            ),
+                            color: Colors.white,
+                            size: 30,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.item),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                report.subject.name,
+                                style: Theme.of(
+                                  context,
+                                ).textTheme.headlineSmall,
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                report.certification.certificateUnlocked
+                                    ? 'Certificate unlocked for this subject.'
+                                    : report.certification.certificationEnabled
+                                    ? '$passedCount of $requiredCount task focuses passed. ${remaining.isEmpty ? 'Teacher review may still be pending.' : 'Still needed: ${remaining.join(', ')}'}'
+                                    : 'Assessment history and completed mission results are ready here.',
+                                style: Theme.of(context).textTheme.bodyLarge
+                                    ?.copyWith(color: AppPalette.textMuted),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.section),
+                  ChristmasScatter(
+                    seed: 102,
+                    child: _StudentCertificationPanel(
+                      certification: report.certification,
+                      onOpenResult: _openResult,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.section),
+                  ChristmasScatter(
+                    seed: 103,
+                    child: _StudentAssessmentPanel(
+                      progress: report.assessmentProgress,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.section),
+                  ChristmasScatter(
+                    seed: 104,
+                    child: _StudentMissionHistoryPanel(
+                      history: report.missionHistory,
+                      onOpenResult: _openResult,
+                    ),
+                  ),
+                  santa,
+                ],
+              ),
             ),
           );
         },

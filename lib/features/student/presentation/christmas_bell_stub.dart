@@ -1,5 +1,5 @@
 /**
- * WHAT: Plays the optional Christmas bell on native Flutter targets.
+ * WHAT: Plays optional Christmas bells and a festive tune on native targets.
  * WHY: The homepage uses the existing audio dependency without web-only imports.
  * HOW: Lazily play one low-volume asset after a tap and dispose the player.
  */
@@ -9,15 +9,24 @@ import 'package:audioplayers/audioplayers.dart';
 
 class ChristmasBell {
   AudioPlayer? _player;
-  Future<void> ring() async {
+  Future<bool> ring({bool melody = false}) async {
     try {
       final player = _player ??= AudioPlayer();
-      await player.setVolume(0.35);
+      await player.setVolume(melody ? 0.45 : 0.55);
       await player.stop();
-      await player.play(AssetSource('sounds/christmas/bell.wav'));
+      await player.play(
+        AssetSource('sounds/christmas/${melody ? 'tune' : 'bell'}.wav'),
+      );
+      return true;
     } catch (_) {
       // WHY: Optional sound cannot block learning if audio is unavailable.
+      return false;
     }
+  }
+
+  void stop() {
+    final player = _player;
+    if (player != null) unawaited(player.stop());
   }
 
   void dispose() {

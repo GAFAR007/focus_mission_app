@@ -17,6 +17,18 @@ import 'package:focus_mission_app/features/student/presentation/student_dashboar
 import 'package:focus_mission_app/shared/models/focus_mission_models.dart';
 
 void main() {
+  setUp(() {
+    // WHY: Keep compact chooser assertions stable with seasonal motion disabled.
+    TestWidgetsFlutterBinding.ensureInitialized()
+        .platformDispatcher
+        .accessibilityFeaturesTestValue = FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+  });
+  tearDown(
+    () => TestWidgetsFlutterBinding.ensureInitialized().platformDispatcher
+        .clearAccessibilityFeaturesTestValue(),
+  );
   MissionPayload mission({
     required String id,
     required String title,

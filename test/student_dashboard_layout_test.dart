@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:focus_mission_app/core/theme/app_theme.dart';
 import 'package:focus_mission_app/core/utils/focus_mission_api.dart';
 import 'package:focus_mission_app/features/student/presentation/student_dashboard_screen.dart';
+import 'package:focus_mission_app/features/student/presentation/student_christmas_decorations.dart';
 import 'package:focus_mission_app/features/student/presentation/student_subject_report_screen.dart';
 import 'package:focus_mission_app/features/student/presentation/student_result_report_screen.dart';
 import 'package:focus_mission_app/features/student/presentation/flexible_learning_helper_sheet.dart';
@@ -374,8 +375,17 @@ void main() {
       expect(find.text('View subject report'), findsNWidgets(3));
       expect(find.text('Open latest result'), findsNWidgets(3));
       expect(find.text('Helper'), findsOneWidget);
-      final morning = tester.getTopLeft(find.text('Morning session'));
-      final afternoon = tester.getTopLeft(find.text('Afternoon session'));
+      // WHY: Scattered ornaments vary inside cards; compare the aligned outer cards.
+      Offset cardPosition(String label) => tester.getTopLeft(
+        find
+            .ancestor(
+              of: find.text(label).first,
+              matching: find.byType(ChristmasScatter),
+            )
+            .first,
+      );
+      final morning = cardPosition('Morning session');
+      final afternoon = cardPosition('Afternoon session');
       if (width >= 768) {
         expect(afternoon.dy, morning.dy);
         expect(afternoon.dx, greaterThan(morning.dx));
@@ -383,8 +393,8 @@ void main() {
         expect(afternoon.dx, morning.dx);
         expect(afternoon.dy, greaterThan(morning.dy));
       }
-      final first = tester.getTopLeft(find.text('Art').first);
-      final second = tester.getTopLeft(find.text('English').first);
+      final first = cardPosition('Art');
+      final second = cardPosition('English');
       if (width >= 768) {
         expect(second.dy, first.dy);
         expect(second.dx, greaterThan(first.dx));

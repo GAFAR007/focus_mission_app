@@ -11,6 +11,7 @@
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
+import 'student_christmas_decorations.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_palette.dart';
@@ -257,101 +258,114 @@ class _StudentResultReportScreenState extends State<StudentResultReportScreen> {
 
           // WHY: Student result view must stay read-only, so this screen only
           // renders evidence and summary state from the student-owned endpoint.
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSpacing.screen),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _StudentReportHeader(
-                  title: 'My Result',
-                  subtitle: resultPackage.displayTitle,
-                  onBack: () => Navigator.of(context).pop(),
-                ),
-                const SizedBox(height: AppSpacing.section),
-                SoftPanel(
-                  colors: const [Color(0xFFF4FBFF), Color(0xFFE8F7FF)],
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        children: [
-                          _ResultPill(
-                            label: 'Type: ${resultPackage.missionType}',
-                          ),
-                          _ResultPill(
-                            label:
-                                'Score: ${resultPackage.meta.scorePercent}% (${resultPackage.meta.scoreCorrect}/${resultPackage.meta.scoreTotal})',
-                          ),
-                          _ResultPill(
-                            label: 'XP: ${resultPackage.meta.xpAwarded}',
-                          ),
-                          _ResultStatusPill(status: status),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.item),
-                      Text(
-                        resultPackage.displayTitle,
-                        style: Theme.of(context).textTheme.headlineSmall,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '${resultPackage.meta.subject} · ${resultPackage.meta.taskCodes.join(', ')}',
-                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                          color: AppPalette.textMuted,
-                        ),
-                      ),
-                    ],
+          return StudentChristmasDecorations(
+            builder: (context, ornaments, santa) => SingleChildScrollView(
+              padding: const EdgeInsets.all(AppSpacing.screen),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ornaments,
+                  _StudentReportHeader(
+                    title: 'My Result',
+                    subtitle: resultPackage.displayTitle,
+                    onBack: () => Navigator.of(context).pop(),
                   ),
-                ),
-                const SizedBox(height: AppSpacing.section),
-                _StudentResultMetaPanel(resultPackage: resultPackage),
-                if (const [
-                  'THEORY',
-                  'ESSAY_BUILDER',
-                ].contains(resultPackage.missionType)) ...[
-                  const SizedBox(height: AppSpacing.item),
-                  OutlinedButton.icon(
-                    key: const Key('download_own_student_copy'),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                    ),
-                    onPressed: _downloadingCopy
-                        ? null
-                        : () => _downloadStudentCopy(resultPackage),
-                    icon: const Icon(Icons.slideshow_rounded),
-                    label: Text(
-                      _downloadingCopy
-                          ? 'Preparing your copy…'
-                          : 'Download student copy (.pptx)',
-                    ),
-                  ),
-                ],
-                if (certification != null) ...[
                   const SizedBox(height: AppSpacing.section),
-                  _StudentResultCertificationPanel(
-                    certification: certification,
+                  SoftPanel(
+                    colors: const [Color(0xFFF4FBFF), Color(0xFFE8F7FF)],
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
+                            _ResultPill(
+                              label: 'Type: ${resultPackage.missionType}',
+                            ),
+                            _ResultPill(
+                              label:
+                                  'Score: ${resultPackage.meta.scorePercent}% (${resultPackage.meta.scoreCorrect}/${resultPackage.meta.scoreTotal})',
+                            ),
+                            _ResultPill(
+                              label: 'XP: ${resultPackage.meta.xpAwarded}',
+                            ),
+                            _ResultStatusPill(status: status),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.item),
+                        Text(
+                          resultPackage.displayTitle,
+                          style: Theme.of(context).textTheme.headlineSmall,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          '${resultPackage.meta.subject} · ${resultPackage.meta.taskCodes.join(', ')}',
+                          style: Theme.of(context).textTheme.bodyLarge
+                              ?.copyWith(color: AppPalette.textMuted),
+                        ),
+                      ],
+                    ),
                   ),
-                ],
-                const SizedBox(height: AppSpacing.section),
-                _StudentResultEvidencePanel(resultPackage: resultPackage),
-                for (final questionIndex in evidenceQuestionIndexes) ...[
-                  const SizedBox(height: AppSpacing.item),
-                  QuestionEvidencePanel(
-                    api: _api,
-                    token: widget.session.token,
-                    missionId: resultPackage.missionId,
-                    questionIndex: questionIndex,
-                    asTeacher: false,
-                    allowUpload: false,
-                    title: 'Question ${questionIndex + 1} uploaded evidence',
-                    initialFiles: snapshotEvidenceFiles
-                        .where((item) => item.questionIndex == questionIndex)
-                        .toList(growable: false),
+                  const SizedBox(height: AppSpacing.section),
+                  ChristmasScatter(
+                    seed: 201,
+                    child: _StudentResultMetaPanel(
+                      resultPackage: resultPackage,
+                    ),
                   ),
+                  if (const [
+                    'THEORY',
+                    'ESSAY_BUILDER',
+                  ].contains(resultPackage.missionType)) ...[
+                    const SizedBox(height: AppSpacing.item),
+                    OutlinedButton.icon(
+                      key: const Key('download_own_student_copy'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: _downloadingCopy
+                          ? null
+                          : () => _downloadStudentCopy(resultPackage),
+                      icon: const Icon(Icons.slideshow_rounded),
+                      label: Text(
+                        _downloadingCopy
+                            ? 'Preparing your copy…'
+                            : 'Download student copy (.pptx)',
+                      ),
+                    ),
+                  ],
+                  if (certification != null) ...[
+                    const SizedBox(height: AppSpacing.section),
+                    _StudentResultCertificationPanel(
+                      certification: certification,
+                    ),
+                  ],
+                  const SizedBox(height: AppSpacing.section),
+                  ChristmasScatter(
+                    seed: 202,
+                    child: _StudentResultEvidencePanel(
+                      resultPackage: resultPackage,
+                    ),
+                  ),
+                  for (final questionIndex in evidenceQuestionIndexes) ...[
+                    const SizedBox(height: AppSpacing.item),
+                    QuestionEvidencePanel(
+                      api: _api,
+                      token: widget.session.token,
+                      missionId: resultPackage.missionId,
+                      questionIndex: questionIndex,
+                      asTeacher: false,
+                      allowUpload: false,
+                      title: 'Question ${questionIndex + 1} uploaded evidence',
+                      initialFiles: snapshotEvidenceFiles
+                          .where((item) => item.questionIndex == questionIndex)
+                          .toList(growable: false),
+                    ),
+                  ],
+                  santa,
                 ],
-              ],
+              ),
             ),
           );
         },

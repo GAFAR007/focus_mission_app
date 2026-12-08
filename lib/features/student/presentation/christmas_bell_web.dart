@@ -1,24 +1,40 @@
 /**
- * WHAT: Plays the student homepage's short Christmas bell on web.
+ * WHAT: Plays tap-triggered Christmas bells and a short festive tune on web.
  * WHY: A direct browser play call preserves the student's click gesture.
- * HOW: Reuse one quiet audio element; never autoplay and stop on disposal.
+ * HOW: Resolve Flutter's bundled asset URLs, play directly from the gesture,
+ * stop previous sounds and report playback failure without blocking learning.
  */
 // ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use, dangling_library_doc_comments, slash_for_doc_comments
 import 'dart:html' as html;
 
 class ChristmasBell {
-  final _audio = html.AudioElement('assets/sounds/christmas/bell.wav')
+  // WHY: Flutter web adds its own assets/ prefix to the declared asset key.
+  // The old URL missed that prefix and returned the app HTML instead of audio.
+  final _audio = html.AudioElement('assets/assets/sounds/christmas/bell.wav')
     ..preload = 'auto'
-    ..volume = 0.35;
+    ..volume = 0.55;
+  final _tune = html.AudioElement('assets/assets/sounds/christmas/tune.wav')
+    ..preload = 'auto'
+    ..volume = 0.45;
 
-  Future<void> ring() async {
+  Future<bool> ring({bool melody = false}) async {
     try {
-      _audio.currentTime = 0;
-      await _audio.play();
+      stop();
+      final audio = melody ? _tune : _audio;
+      // WHY: Seeking before metadata is available can reject the first tap.
+      if (audio.readyState > 0) audio.currentTime = 0;
+      await audio.play();
+      return true;
     } catch (_) {
-      // WHY: A blocked media policy must never interrupt the student homepage.
+      // WHY: Show optional sound feedback while preserving every learning action.
+      return false;
     }
   }
 
-  void dispose() => _audio.pause();
+  void stop() {
+    _audio.pause();
+    _tune.pause();
+  }
+
+  void dispose() => stop();
 }

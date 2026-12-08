@@ -1,8 +1,8 @@
 /**
- * WHAT: December-only ornaments, gentle snow and a snow-clearing Santa for home.
- * WHY: A little seasonal delight should stay optional and outside learning cards.
- * HOW: Paint original vector art behind content, keep ornament state local,
- * play bells only on taps, and respect pause and system reduced-motion settings.
+ * WHAT: Scattered December ornaments, gentle snow and a snow-clearing Santa.
+ * WHY: Seasonal surprises belong throughout student cards without covering work.
+ * HOW: Keep presentation local, reserve clear ornament space, play audio on taps,
+ * and respect pause and system reduced motion. No progress or API side effects.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 import 'dart:async';
@@ -21,10 +21,14 @@ class StudentChristmasDecorations extends StatefulWidget {
     required this.builder,
     this.date,
     this.onBellTap,
+    this.onTuneTap,
+    this.ambient = true,
   });
   final ChristmasHomeBuilder builder;
   final DateTime? date;
   final VoidCallback? onBellTap;
+  final VoidCallback? onTuneTap;
+  final bool ambient;
   @override
   State<StudentChristmasDecorations> createState() =>
       _StudentChristmasDecorationsState();
@@ -32,20 +36,15 @@ class StudentChristmasDecorations extends StatefulWidget {
 
 class _StudentChristmasDecorationsState
     extends State<StudentChristmasDecorations>
-    with TickerProviderStateMixin {
+    with SingleTickerProviderStateMixin {
   late final _snow = AnimationController(
     vsync: this,
     duration: const Duration(seconds: 24),
   );
-  late final _ring = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 800),
-  );
   final _bell = bell.ChristmasBell();
-  final _hiddenTrees = <int>{};
   bool _paused = false;
   int _giftCount = 0;
-  String _message = 'A little Christmas cheer, one small win at a time.';
+  String _message = 'Little surprises are tucked around your cards.';
   bool get _december => (widget.date ?? DateTime.now()).month == 12;
   bool get _reducedMotion =>
       MediaQuery.disableAnimationsOf(context) ||
@@ -64,34 +63,59 @@ class _StudentChristmasDecorationsState
   }
 
   void _updateMotion() {
-    // WHY: Motion is decoration only; system accessibility and local pause win.
-    if (_december && !_paused && !_reducedMotion) {
+    // WHY: Optional decoration must respect both local pause and accessibility.
+    final visible = TickerMode.of(context);
+    // WHY: A tune must stop when another route covers its student page.
+    if (!visible) _bell.stop();
+    if (_december && widget.ambient && visible && !_paused && !_reducedMotion) {
       if (!_snow.isAnimating) _snow.repeat();
     } else {
       _snow.stop();
-      _ring.stop();
     }
   }
 
   @override
   void dispose() {
     _snow.dispose();
-    _ring.dispose();
     _bell.dispose();
     super.dispose();
   }
 
-  void _ringBell() {
-    if (!_paused && !_reducedMotion) _ring.forward(from: 0);
-    if (widget.onBellTap != null) {
-      widget.onBellTap!();
-    } else {
-      unawaited(_bell.ring());
-    }
+  void _notice(String message) {
+    if (!mounted) return;
+    setState(() => _message = message);
+    // WHY: Gifts deep down a page should be readable without scrolling to the top.
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 3),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      ),
+    );
   }
 
-  void _openGift(int index) {
-    // WHY: Gifts provide encouragement only, with no XP or progress side effects.
+  void _play(bool melody) {
+    final callback = melody ? widget.onTuneTap : widget.onBellTap;
+    if (callback != null) {
+      callback();
+      return;
+    }
+    // WHY: Start directly inside the tap gesture; no delayed preload/await first.
+    unawaited(
+      _bell.ring(melody: melody).then((played) {
+        if (!played) {
+          _notice(
+            'Sound could not play. Check your volume and tap the bell again.',
+          );
+        }
+      }),
+    );
+  }
+
+  void _gift() {
     const messages = [
       'You bring something special to this world.',
       'Small steps still take you somewhere wonderful.',
@@ -100,172 +124,67 @@ class _StudentChristmasDecorationsState
       'There is only one you, and that is a lovely thing.',
       'A fresh start can begin with one small step.',
     ];
-    setState(
-      () => _message = messages[(index + _giftCount++) % messages.length],
-    );
+    _notice(messages[_giftCount++ % messages.length]);
   }
 
-  Widget _ornament(
-    String label,
-    Widget icon,
-    VoidCallback action, {
-    Key? key,
-  }) => IconButton(
-    key: key,
-    tooltip: label,
-    onPressed: action,
-    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-    icon: icon,
-    iconSize: 30,
-  );
-
-  Widget _littleOrnaments() => Wrap(
-    crossAxisAlignment: WrapCrossAlignment.center,
-    children: [
-      for (var i = 0; i < 3; i++)
-        SizedBox(
-          width: 48,
-          height: 48,
-          child: AnimatedSwitcher(
-            duration: _reducedMotion
-                ? Duration.zero
-                : const Duration(milliseconds: 180),
-            child: _hiddenTrees.contains(i)
-                ? const SizedBox.shrink()
-                : _ornament(
-                    'Hide little Christmas tree ${i + 1}',
-                    const Icon(Icons.park_rounded, color: Color(0xFF2B7964)),
-                    () => setState(() => _hiddenTrees.add(i)),
-                    key: ValueKey('christmas_tree_$i'),
-                  ),
+  Widget _header() => Container(
+    key: const Key('christmas_ornaments'),
+    margin: const EdgeInsets.only(bottom: 12),
+    child: Row(
+      children: [
+        const ExcludeSemantics(
+          child: CustomPaint(
+            size: Size(42, 58),
+            painter: _ChristmasTreePainter(),
           ),
         ),
-      for (var i = 0; i < 2; i++)
-        _ornament(
-          'Open Christmas gift ${i + 1}',
-          Icon(
-            Icons.redeem_rounded,
-            color: i == 0 ? const Color(0xFFBA4F56) : const Color(0xFF2B7964),
-          ),
-          () => _openGift(i),
-        ),
-    ],
-  );
-
-  Widget _header() => LayoutBuilder(
-    builder: (context, constraints) {
-      final wide = constraints.maxWidth >= 760;
-      return Container(
-        key: const Key('christmas_ornaments'),
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: const Color(0xFFBEDDD4)),
-          gradient: const LinearGradient(
-            colors: [Color(0xFFF1FAF5), Color(0xFFFFF9E9)],
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const ExcludeSemantics(
-                  child: CustomPaint(
-                    size: Size(66, 88),
-                    painter: _ChristmasTreePainter(),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'A season of small wins',
-                        style: TextStyle(
-                          color: Color(0xFF205A4D),
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Tap a bell, tree or gift.',
-                        style: TextStyle(color: Color(0xFF47615E)),
-                      ),
-                      Wrap(
-                        children: [
-                          for (var i = 0; i < 2; i++)
-                            _ornament(
-                              'Ring Christmas bell ${i + 1}',
-                              AnimatedBuilder(
-                                animation: _ring,
-                                builder: (_, child) => Transform.rotate(
-                                  angle:
-                                      math.sin(_ring.value * math.pi * 8) *
-                                      (1 - _ring.value) *
-                                      .22,
-                                  child: child,
-                                ),
-                                child: const Icon(
-                                  Icons.notifications_active_rounded,
-                                  color: Color(0xFFB17A15),
-                                ),
-                              ),
-                              _ringBell,
-                            ),
-                          IconButton(
-                            tooltip: _reducedMotion
-                                ? 'Reduced motion is on'
-                                : _paused
-                                ? 'Play Christmas decorations'
-                                : 'Pause Christmas decorations',
-                            onPressed: _reducedMotion
-                                ? null
-                                : () {
-                                    setState(() => _paused = !_paused);
-                                    _updateMotion();
-                                  },
-                            icon: Icon(
-                              _paused || _reducedMotion
-                                  ? Icons.play_circle_outline_rounded
-                                  : Icons.pause_circle_outline_rounded,
-                              color: const Color(0xFF47615E),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                if (wide) _littleOrnaments(),
-              ],
-            ),
-            if (!wide) _littleOrnaments(),
-            Semantics(
-              liveRegion: true,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
-                child: Text(
-                  _message,
-                  style: const TextStyle(
-                    color: Color(0xFF47615E),
-                    fontSize: 13,
-                  ),
-                ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Christmas surprises',
+                style: TextStyle(fontWeight: FontWeight.w700),
               ),
-            ),
-          ],
+              Semantics(
+                liveRegion: true,
+                child: Text(_message, style: const TextStyle(fontSize: 13)),
+              ),
+            ],
+          ),
         ),
-      );
-    },
+        IconButton(
+          tooltip: _reducedMotion
+              ? 'Reduced motion is on'
+              : _paused
+              ? 'Play Christmas decorations'
+              : 'Pause Christmas decorations',
+          onPressed: _reducedMotion
+              ? null
+              : () {
+                  setState(() => _paused = !_paused);
+                  _updateMotion();
+                  if (_paused) _bell.stop();
+                },
+          icon: Icon(
+            _paused || _reducedMotion
+                ? Icons.play_circle_outline_rounded
+                : Icons.pause_circle_outline_rounded,
+          ),
+        ),
+        IconButton(
+          tooltip: 'Stop Christmas sound',
+          onPressed: _bell.stop,
+          icon: const Icon(Icons.volume_off_rounded),
+        ),
+      ],
+    ),
   );
 
   @override
   Widget build(BuildContext context) {
-    // WHY: Seasonal presentation disappears after December; app data is untouched.
+    // WHY: Seasonal presentation disappears after December; saved work is untouched.
     if (!_december) {
       return widget.builder(
         context,
@@ -273,35 +192,316 @@ class _StudentChristmasDecorationsState
         const SizedBox.shrink(),
       );
     }
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: IgnorePointer(
-            child: ExcludeSemantics(
-              child: RepaintBoundary(
-                child: CustomPaint(painter: _SnowPainter(_snow)),
+    return _ChristmasScope(
+      motion: !_paused && !_reducedMotion,
+      onPlay: _play,
+      onGift: _gift,
+      child: Builder(
+        builder: (context) => Stack(
+          children: [
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ExcludeSemantics(
+                  child: RepaintBoundary(
+                    child: CustomPaint(painter: _SnowPainter(_snow)),
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
-        widget.builder(
-          context,
-          _header(),
-          Semantics(
-            label: 'Santa gently clearing snow',
-            image: true,
-            child: SizedBox(
-              height: 126,
-              width: double.infinity,
-              child: RepaintBoundary(
-                child: CustomPaint(painter: _SantaSnowPainter(_snow)),
+            widget.builder(
+              context,
+              _header(),
+              Semantics(
+                label: 'Santa gently clearing snow',
+                image: true,
+                child: SizedBox(
+                  height: 126,
+                  width: double.infinity,
+                  child: RepaintBoundary(
+                    child: CustomPaint(painter: _SantaSnowPainter(_snow)),
+                  ),
+                ),
               ),
             ),
-          ),
+          ],
         ),
-      ],
+      ),
     );
   }
+}
+
+class _ChristmasScope extends InheritedWidget {
+  const _ChristmasScope({
+    required super.child,
+    required this.motion,
+    required this.onPlay,
+    required this.onGift,
+  });
+  final bool motion;
+  final ValueChanged<bool> onPlay;
+  final VoidCallback onGift;
+  @override
+  bool updateShouldNotify(_ChristmasScope oldWidget) =>
+      motion != oldWidget.motion;
+}
+
+/// A clear perimeter for two or three scattered, independently tappable surprises.
+class ChristmasScatter extends StatelessWidget {
+  const ChristmasScatter({
+    super.key,
+    required this.child,
+    required this.seed,
+    this.count = 3,
+    this.compact = false,
+  });
+  final Widget child;
+  final int seed;
+  final int count;
+  final bool compact;
+  @override
+  Widget build(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<_ChristmasScope>();
+    if (scope == null) return child;
+    final variant = seed.abs() % 3;
+    // WHY: These reserved perimeter areas keep every ornament off text/buttons.
+    final inset = compact
+        ? const EdgeInsets.fromLTRB(8, 8, 80, 8)
+        : variant == 2
+        ? const EdgeInsets.fromLTRB(8, 70, 8, 50)
+        : variant == 0
+        ? const EdgeInsets.fromLTRB(8, 48, 56, 50)
+        : const EdgeInsets.fromLTRB(56, 48, 8, 50);
+    Widget ornament(int index) => _ChristmasOrnament(
+      key: ValueKey('christmas_${seed}_$index'),
+      kind: index,
+      melody: seed.isOdd,
+      rotation: (seed % 5 - 2) * .07,
+    );
+    return Container(
+      key: ValueKey('christmas_scatter_$seed'),
+      constraints: BoxConstraints(minHeight: compact ? 116 : 0),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF7FBFC),
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Stack(
+        children: [
+          Padding(padding: inset, child: child),
+          if (compact) ...[
+            Positioned(top: 0, right: 4, child: ornament(0)),
+            Positioned(bottom: 0, right: 22, child: ornament(1)),
+          ] else ...[
+            Positioned(
+              top: variant == 2 ? 0 : 2,
+              left: variant == 1 ? null : 10,
+              right: variant == 1 ? 12 : null,
+              child: ornament(0),
+            ),
+            if (variant == 2)
+              Positioned(top: 20, right: 14, child: ornament(1))
+            else
+              Positioned.fill(
+                child: Align(
+                  alignment: variant == 0
+                      ? const Alignment(1, -.15)
+                      : const Alignment(-1, .2),
+                  child: ornament(1),
+                ),
+              ),
+            if (count >= 3)
+              Positioned(
+                bottom: 0,
+                left: variant == 1 ? null : 36 + (seed.abs() % 3) * 16,
+                right: variant == 1 ? 24 : null,
+                child: ornament(2),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ChristmasOrnament extends StatefulWidget {
+  const _ChristmasOrnament({
+    super.key,
+    required this.kind,
+    required this.melody,
+    required this.rotation,
+  });
+  final int kind;
+  final bool melody;
+  final double rotation;
+  @override
+  State<_ChristmasOrnament> createState() => _ChristmasOrnamentState();
+}
+
+class _ChristmasOrnamentState extends State<_ChristmasOrnament>
+    with SingleTickerProviderStateMixin {
+  late final _reaction = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 850),
+  );
+  bool _sparkled = false;
+  _ChristmasScope get _scope =>
+      context.dependOnInheritedWidgetOfExactType<_ChristmasScope>()!;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // WHY: Pause stops an in-flight reaction too, rather than just ambient snow.
+    if (!_scope.motion) _reaction.stop();
+  }
+
+  @override
+  void dispose() {
+    _reaction.dispose();
+    super.dispose();
+  }
+
+  void _tap() {
+    final scope = _scope;
+    if (scope.motion) {
+      _reaction.forward(from: 0);
+    } else {
+      setState(() => _sparkled = !_sparkled);
+    }
+    if (widget.kind == 0) scope.onPlay(widget.melody);
+    if (widget.kind == 2) scope.onGift();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = _scope;
+    final label = widget.kind == 0
+        ? widget.melody
+              ? 'Play Christmas tune'
+              : 'Ring Christmas bell'
+        : widget.kind == 1
+        ? 'Make Christmas tree sparkle'
+        : 'Open Christmas gift';
+    final color = widget.kind == 0
+        ? const Color(0xFF986309)
+        : widget.kind == 1
+        ? const Color(0xFF23705A)
+        : const Color(0xFFB2434F);
+    return SizedBox(
+      width: 48,
+      height: 48,
+      child: AnimatedBuilder(
+        animation: _reaction,
+        builder: (context, _) {
+          final t = _reaction.value;
+          final burst = widget.kind == 1 && scope.motion && t > 0 && t < 1;
+          return Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.center,
+            children: [
+              if (burst)
+                IgnorePointer(
+                  child: ExcludeSemantics(
+                    child: CustomPaint(
+                      size: const Size(48, 48),
+                      painter: _OrnamentBurstPainter(t),
+                    ),
+                  ),
+                ),
+              Transform.rotate(
+                angle:
+                    widget.rotation +
+                    (scope.motion
+                        ? math.sin(t * math.pi * 6) * (1 - t) * .25
+                        : 0),
+                // WHY: The reaction never shrinks the 48-pixel tap target.
+                child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: IconButton(
+                    tooltip: label,
+                    onPressed: _tap,
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    icon: widget.kind == 1
+                        ? Stack(
+                            alignment: Alignment.center,
+                            clipBehavior: Clip.none,
+                            children: [
+                              const CustomPaint(
+                                size: Size(28, 38),
+                                painter: _ChristmasTreePainter(),
+                              ),
+                              if (_sparkled && !scope.motion)
+                                const Positioned(
+                                  top: -4,
+                                  right: -8,
+                                  child: Icon(
+                                    Icons.auto_awesome_rounded,
+                                    size: 18,
+                                    color: Color(0xFFB17A15),
+                                  ),
+                                ),
+                            ],
+                          )
+                        : Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Icon(
+                                widget.kind == 0
+                                    ? Icons.notifications_active_rounded
+                                    : Icons.redeem_rounded,
+                                color: color,
+                                size: 29,
+                              ),
+                              if (widget.kind == 0 && widget.melody)
+                                const Positioned(
+                                  right: -6,
+                                  bottom: -3,
+                                  child: Icon(
+                                    Icons.music_note_rounded,
+                                    size: 15,
+                                    color: Color(0xFF986309),
+                                  ),
+                                ),
+                            ],
+                          ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _OrnamentBurstPainter extends CustomPainter {
+  const _OrnamentBurstPainter(this.progress);
+  final double progress;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = const Color(0xFFDBAE42).withValues(alpha: 1 - progress);
+    for (var i = 0; i < 8; i++) {
+      final a = i * math.pi / 4;
+      final c = Offset(
+        24 + math.cos(a) * (8 + 22 * progress),
+        24 + math.sin(a) * (8 + 22 * progress),
+      );
+      canvas.drawCircle(c, 2.5 * (1 - progress) + .8, paint);
+      canvas.drawLine(
+        c - const Offset(4, 0),
+        c + const Offset(4, 0),
+        paint..strokeWidth = 1.5,
+      );
+      canvas.drawLine(c - const Offset(0, 4), c + const Offset(0, 4), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_OrnamentBurstPainter oldDelegate) =>
+      oldDelegate.progress != progress;
 }
 
 class _SnowPainter extends CustomPainter {

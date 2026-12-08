@@ -52,6 +52,18 @@ class _Api extends FocusMissionApi {
 }
 
 void main() {
+  setUp(() {
+    // WHY: Existing report assertions use the system reduced-motion preference.
+    TestWidgetsFlutterBinding.ensureInitialized()
+        .platformDispatcher
+        .accessibilityFeaturesTestValue = FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+  });
+  tearDown(
+    () => TestWidgetsFlutterBinding.ensureInitialized().platformDispatcher
+        .clearAccessibilityFeaturesTestValue(),
+  );
   test(
     'PowerPoint requests bind teacher unit/criterion and student result, rejecting invalid downloads',
     () async {

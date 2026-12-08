@@ -287,37 +287,46 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      ProgressHeroCard(
-                        name: _session.user.name,
-                        streakLabel: _journeyLabel(data.dashboard.student),
-                        currentXp: data.dashboard.student.xp,
-                        goalXp: XpJourney.goalXp,
-                        showXpJourney: true,
-                        xpAchievements: data.dashboard.xpAchievements,
-                        onLeaderboard: () => showXpLeaderboard(
-                          context,
-                          api: _api,
-                          token: _session.token,
+                      ChristmasScatter(
+                        seed: 4,
+                        child: ProgressHeroCard(
+                          name: _session.user.name,
+                          streakLabel: _journeyLabel(data.dashboard.student),
+                          currentXp: data.dashboard.student.xp,
+                          goalXp: XpJourney.goalXp,
+                          showXpJourney: true,
+                          xpAchievements: data.dashboard.xpAchievements,
+                          onLeaderboard: () => showXpLeaderboard(
+                            context,
+                            api: _api,
+                            token: _session.token,
+                          ),
+                          trailingIcon: Icons.emoji_events_rounded,
+                          avatarUrl: _session.user.avatar,
+                          titleBadge:
+                              data.dashboard.assignedMissions.any(
+                                (m) => !m.isAssignmentLocked,
+                              )
+                              ? 'Work ready'
+                              : _heroTitleBadge(today),
+                          highlightMessage: _heroHighlightMessage(data, today),
+                          statBadges: <String>[
+                            '${mySubjects.length} subjects',
+                            '${data.dashboard.dailyXp.totalXp}/${data.dashboard.dailyXp.totalXpCap} XP today',
+                            '${_averageFocus(data.dashboard.recentSessions)}% focus average',
+                          ],
                         ),
-                        trailingIcon: Icons.emoji_events_rounded,
-                        avatarUrl: _session.user.avatar,
-                        titleBadge:
-                            data.dashboard.assignedMissions.any(
-                              (m) => !m.isAssignmentLocked,
-                            )
-                            ? 'Work ready'
-                            : _heroTitleBadge(today),
-                        highlightMessage: _heroHighlightMessage(data, today),
-                        statBadges: <String>[
-                          '${mySubjects.length} subjects',
-                          '${data.dashboard.dailyXp.totalXp}/${data.dashboard.dailyXp.totalXpCap} XP today',
-                          '${_averageFocus(data.dashboard.recentSessions)}% focus average',
-                        ],
                       ),
                       const SizedBox(height: AppSpacing.item),
-                      _DailyXpPanel(summary: data.dashboard.dailyXp),
+                      ChristmasScatter(
+                        seed: 5,
+                        child: _DailyXpPanel(summary: data.dashboard.dailyXp),
+                      ),
                       const SizedBox(height: AppSpacing.item),
-                      PongDashboardCard(token: _session.token),
+                      ChristmasScatter(
+                        seed: 6,
+                        child: PongDashboardCard(token: _session.token),
+                      ),
                       const SizedBox(height: AppSpacing.section),
                       KeyedSubtree(
                         key: _todaySectionKey,
@@ -409,24 +418,27 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                             '${data.dashboard.assignedMissions.where((m) => !m.isAssignmentLocked).length} remaining · Available every day until completed.',
                       ),
                       const SizedBox(height: AppSpacing.item),
-                      _AvailableMissionSummary(
-                        missions: data.dashboard.assignedMissions,
-                        onOpenSubject: (subjectId) {
-                          final missions = data.dashboard.assignedMissions
-                              .where(
-                                (m) =>
-                                    !m.isAssignmentLocked &&
-                                    (subjectId == null ||
-                                        m.subject?.id == subjectId),
-                              )
-                              .toList();
-                          _openMissionPanel(
-                            subjectId == null
-                                ? 'Available Missions'
-                                : '${missions.first.subject?.name ?? 'Subject'} · Available missions',
-                            missions,
-                          );
-                        },
+                      ChristmasScatter(
+                        seed: 7,
+                        child: _AvailableMissionSummary(
+                          missions: data.dashboard.assignedMissions,
+                          onOpenSubject: (subjectId) {
+                            final missions = data.dashboard.assignedMissions
+                                .where(
+                                  (m) =>
+                                      !m.isAssignmentLocked &&
+                                      (subjectId == null ||
+                                          m.subject?.id == subjectId),
+                                )
+                                .toList();
+                            _openMissionPanel(
+                              subjectId == null
+                                  ? 'Available Missions'
+                                  : '${missions.first.subject?.name ?? 'Subject'} · Available missions',
+                              missions,
+                            );
+                          },
+                        ),
                       ),
                       if (data.dashboard.todayStandalonePapers.isNotEmpty) ...[
                         const SizedBox(height: AppSpacing.section),
@@ -480,30 +492,34 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                         subtitle: 'Your focus, XP and recent sessions.',
                       ),
                       const SizedBox(height: AppSpacing.item),
-                      SoftPanel(
-                        solid: true,
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 12,
-                          horizontal: 4,
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _WeeklyStat(
-                              value:
-                                  '${_averageFocus(data.dashboard.recentSessions)}%',
-                              label: 'Focus score',
-                            ),
-                            _WeeklyStat(
-                              value: '${data.dashboard.student.xp}',
-                              label: 'XP total',
-                            ),
-                            _WeeklyStat(
-                              value: '${data.dashboard.recentSessions.length}',
-                              label: 'Recent sessions',
-                              divider: false,
-                            ),
-                          ],
+                      ChristmasScatter(
+                        seed: 11,
+                        child: SoftPanel(
+                          solid: true,
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 12,
+                            horizontal: 4,
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _WeeklyStat(
+                                value:
+                                    '${_averageFocus(data.dashboard.recentSessions)}%',
+                                label: 'Focus score',
+                              ),
+                              _WeeklyStat(
+                                value: '${data.dashboard.student.xp}',
+                                label: 'XP total',
+                              ),
+                              _WeeklyStat(
+                                value:
+                                    '${data.dashboard.recentSessions.length}',
+                                label: 'Recent sessions',
+                                divider: false,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                       const SizedBox(height: AppSpacing.section),
@@ -1766,124 +1782,134 @@ class _StudentMissionPickerSheetState extends State<StudentMissionPickerSheet> {
     final missionTypes = _missionTypes;
     final visibleMissions = _visibleMissions;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.screen,
-        0,
-        AppSpacing.screen,
-        AppSpacing.compact,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Choose Mission',
-                      style: Theme.of(context).textTheme.titleLarge,
+    return StudentChristmasDecorations(
+      ambient: false,
+      builder: (context, ornaments, santa) => Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.screen,
+          0,
+          AppSpacing.screen,
+          AppSpacing.compact,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // WHY: Compact chooser keeps its filter/list space; reactions are tap-only.
+            ChristmasScatter(
+              seed: 301,
+              count: 2,
+              compact: true,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Choose Mission',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Filter by task focus or mission type.',
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: AppPalette.textMuted),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Filter by task focus or mission type.',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: AppPalette.textMuted,
-                      ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close mission chooser',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.compact),
+            if (taskCodes.isNotEmpty) ...[
+              _MissionFilterLabel(label: 'Task focus'),
+              const SizedBox(height: 6),
+              Wrap(
+                key: const Key('student-mission-task-filters'),
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  _MissionFilterChip(
+                    label: 'All',
+                    selected: _taskCode == null,
+                    onSelected: () => setState(() => _taskCode = null),
+                  ),
+                  ...taskCodes.map(
+                    (code) => _MissionFilterChip(
+                      label: code,
+                      selected: _taskCode == code,
+                      onSelected: () => setState(() => _taskCode = code),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-              IconButton(
-                tooltip: 'Close mission chooser',
-                onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.close_rounded),
-              ),
+              const SizedBox(height: AppSpacing.compact),
             ],
-          ),
-          const SizedBox(height: AppSpacing.compact),
-          if (taskCodes.isNotEmpty) ...[
-            _MissionFilterLabel(label: 'Task focus'),
+            _MissionFilterLabel(label: 'Mission type'),
             const SizedBox(height: 6),
             Wrap(
-              key: const Key('student-mission-task-filters'),
+              key: const Key('student-mission-type-filters'),
               spacing: 8,
               runSpacing: 6,
               children: [
                 _MissionFilterChip(
                   label: 'All',
-                  selected: _taskCode == null,
-                  onSelected: () => setState(() => _taskCode = null),
+                  selected: _missionType == null,
+                  onSelected: () => setState(() => _missionType = null),
                 ),
-                ...taskCodes.map(
-                  (code) => _MissionFilterChip(
-                    label: code,
-                    selected: _taskCode == code,
-                    onSelected: () => setState(() => _taskCode = code),
+                ...missionTypes.map(
+                  (type) => _MissionFilterChip(
+                    label: type.label,
+                    selected: _missionType == type,
+                    onSelected: () => setState(() => _missionType = type),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: AppSpacing.compact),
-          ],
-          _MissionFilterLabel(label: 'Mission type'),
-          const SizedBox(height: 6),
-          Wrap(
-            key: const Key('student-mission-type-filters'),
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              _MissionFilterChip(
-                label: 'All',
-                selected: _missionType == null,
-                onSelected: () => setState(() => _missionType = null),
-              ),
-              ...missionTypes.map(
-                (type) => _MissionFilterChip(
-                  label: type.label,
-                  selected: _missionType == type,
-                  onSelected: () => setState(() => _missionType = type),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.compact),
-          Text(
-            '${visibleMissions.length} ${visibleMissions.length == 1 ? 'mission' : 'missions'}',
-            key: const Key('student-mission-result-count'),
-            style: Theme.of(
-              context,
-            ).textTheme.labelLarge?.copyWith(color: AppPalette.textMuted),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: visibleMissions.isEmpty
-                ? Center(
-                    child: Text(
-                      'No missions match both filters.',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: AppPalette.textMuted,
+            Text(
+              '${visibleMissions.length} ${visibleMissions.length == 1 ? 'mission' : 'missions'}',
+              key: const Key('student-mission-result-count'),
+              style: Theme.of(
+                context,
+              ).textTheme.labelLarge?.copyWith(color: AppPalette.textMuted),
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: visibleMissions.isEmpty
+                  ? Center(
+                      child: Text(
+                        'No missions match both filters.',
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: AppPalette.textMuted,
+                        ),
                       ),
+                    )
+                  : ListView.separated(
+                      key: const Key('student-mission-list'),
+                      padding: const EdgeInsets.only(
+                        bottom: AppSpacing.compact,
+                      ),
+                      itemCount: visibleMissions.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (context, index) {
+                        final mission = visibleMissions[index];
+                        return _SlimMissionRow(
+                          key: ValueKey('student-mission-${mission.id}'),
+                          mission: mission,
+                          onTap: () => Navigator.of(context).pop(mission),
+                        );
+                      },
                     ),
-                  )
-                : ListView.separated(
-                    key: const Key('student-mission-list'),
-                    padding: const EdgeInsets.only(bottom: AppSpacing.compact),
-                    itemCount: visibleMissions.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
-                    itemBuilder: (context, index) {
-                      final mission = visibleMissions[index];
-                      return _SlimMissionRow(
-                        key: ValueKey('student-mission-${mission.id}'),
-                        mission: mission,
-                        onTap: () => Navigator.of(context).pop(mission),
-                      );
-                    },
-                  ),
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2282,7 +2308,15 @@ class _StudentCardGrid extends StatelessWidget {
         spacing: AppSpacing.item,
         runSpacing: AppSpacing.item,
         children: [
-          for (final child in children) SizedBox(width: width, child: child),
+          // WHY: Each lesson/subject gets three scattered surprises with clear tap space.
+          for (var i = 0; i < children.length; i++)
+            SizedBox(
+              width: width,
+              child: ChristmasScatter(
+                seed: maxColumns * 10 + i,
+                child: children[i],
+              ),
+            ),
         ],
       );
     },

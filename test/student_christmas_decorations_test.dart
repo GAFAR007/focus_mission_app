@@ -13,6 +13,7 @@ Future<void> _pump(
   bool reduce = true,
   int month = 12,
   VoidCallback? ring,
+  VoidCallback? tune,
   VoidCallback? mission,
 }) async {
   await tester.pumpWidget(
@@ -23,13 +24,21 @@ Future<void> _pump(
           body: StudentChristmasDecorations(
             date: DateTime(2026, month, 7),
             onBellTap: ring,
+            onTuneTap: tune,
             builder: (_, ornaments, santa) => SingleChildScrollView(
               child: Column(
                 children: [
                   ornaments,
-                  TextButton(
-                    onPressed: mission ?? () {},
-                    child: const Text('Open my mission'),
+                  ChristmasScatter(
+                    seed: 20,
+                    child: TextButton(
+                      onPressed: mission ?? () {},
+                      child: const Text('Open my mission'),
+                    ),
+                  ),
+                  const ChristmasScatter(
+                    seed: 21,
+                    child: Text('My subject report'),
                   ),
                   santa,
                 ],
@@ -44,32 +53,69 @@ Future<void> _pump(
 }
 
 void main() {
-  testWidgets('bells ring only when tapped, trees hide and gifts encourage', (
+  testWidgets(
+    'scattered bells and tunes play only on taps; gifts preserve mission actions',
+    (tester) async {
+      var rings = 0;
+      var tunes = 0;
+      var missionTaps = 0;
+      await _pump(
+        tester,
+        ring: () => rings++,
+        tune: () => tunes++,
+        mission: () => missionTaps++,
+      );
+      expect(rings, 0);
+      expect(tunes, 0);
+      await tester.tap(find.byTooltip('Ring Christmas bell'));
+      await tester.pump();
+      expect(rings, 1);
+      await tester.tap(find.byTooltip('Play Christmas tune'));
+      await tester.pump();
+      expect(tunes, 1);
+      final positions = [
+        for (var i = 0; i < 3; i++)
+          tester.getCenter(find.byKey(ValueKey('christmas_20_$i'))),
+      ];
+      expect(positions.map((p) => p.dy).toSet().length, 3);
+      expect(positions.map((p) => p.dx).toSet().length, 3);
+      await tester.tap(find.byTooltip('Make Christmas tree sparkle').first);
+      await tester.pumpAndSettle();
+      // Reduced motion gives an immediate star response and keeps the tree usable.
+      expect(find.byTooltip('Make Christmas tree sparkle'), findsNWidgets(2));
+      expect(find.byIcon(Icons.auto_awesome_rounded), findsOneWidget);
+      await tester.tap(find.byTooltip('Open Christmas gift').first);
+      await tester.pump();
+      expect(
+        find.text('You bring something special to this world.'),
+        findsWidgets,
+      );
+      await tester.tap(find.text('Open my mission'));
+      await tester.pumpAndSettle();
+      expect(missionTaps, 1);
+      expect(
+        find.bySemanticsLabel('Santa gently clearing snow'),
+        findsOneWidget,
+      );
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets('tree bursts then springs back and can react again', (
     tester,
   ) async {
-    var rings = 0;
-    var missionTaps = 0;
-    await _pump(tester, ring: () => rings++, mission: () => missionTaps++);
-    expect(rings, 0);
-    await tester.tap(find.byTooltip('Ring Christmas bell 1'));
-    await tester.pump();
-    expect(rings, 1);
-    await tester.tap(find.byTooltip('Hide little Christmas tree 1'));
-    await tester.pumpAndSettle();
-    expect(find.byTooltip('Hide little Christmas tree 1'), findsNothing);
-    expect(find.byTooltip('Hide little Christmas tree 2'), findsOneWidget);
-    await tester.tap(find.byTooltip('Open Christmas gift 1'));
-    await tester.pump();
-    expect(
-      find.text('You bring something special to this world.'),
-      findsOneWidget,
-    );
-    await tester.tap(find.text('Open my mission'));
-    await tester.pumpAndSettle();
-    expect(missionTaps, 1);
-    expect(find.bySemanticsLabel('Santa gently clearing snow'), findsOneWidget);
-    expect(tester.binding.hasScheduledFrame, isFalse);
+    await _pump(tester, reduce: false);
+    final tree = find.byTooltip('Make Christmas tree sparkle').first;
+    await tester.tap(tree);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byTooltip('Make Christmas tree sparkle'), findsNWidgets(2));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(tree);
+    await tester.pump(const Duration(milliseconds: 250));
     expect(tester.takeException(), isNull);
+    await tester.tap(find.byTooltip('Pause Christmas decorations'));
+    await tester.pumpAndSettle();
+    expect(tester.binding.hasScheduledFrame, isFalse);
   });
   testWidgets(
     'pause stops moving decorations and system motion preferences win',
