@@ -1,6 +1,29 @@
 {
-  "version": "2.32.0",
+  "version": "2.33.0",
   "releases": [
+    {
+      "version": "2.33.0",
+      "previousVersion": "2.32.0",
+      "releasedAt": "2026-12-08T18:36:19.090Z",
+      "title": "Free character recordings and a shared Christmas world",
+      "changes": {
+        "new": [
+          "Management can preview and approve a free bundled voice pack for Santa, Snowdrop, Jingles and Holly. Student voices remain optional and off until approved."
+        ],
+        "improved": [
+          "Characters can carry the same presents between cards, work together on large gifts and return through visible card edges.",
+          "Christmas scenery adapts to its characters inside each card while learning controls keep their full width."
+        ],
+        "fixed": [
+          "Both elves can be visible together, and their carrying distance stays consistent across screen sizes.",
+          "Character voices use cached recordings instead of browser narration, with one recording at a time and mouth movement following playback."
+        ]
+      },
+      "source": {
+        "frontend": "3debbf4064c9cac5162594dc6c29694573a39ab9",
+        "backend": "112cc874c0944f2aed79d3e5e704d545c7a8b1cb"
+      }
+    },
     {
       "version": "2.32.0",
       "previousVersion": "2.31.0",
