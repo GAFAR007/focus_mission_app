@@ -1,6 +1,28 @@
 {
-  "version": "2.34.0",
+  "version": "2.35.0",
   "releases": [
+    {
+      "version": "2.35.0",
+      "previousVersion": "2.34.0",
+      "releasedAt": "2026-12-09T16:44:39.880Z",
+      "title": "A guided learning helper",
+      "changes": {
+        "new": [
+          "Students can use the 3D learning helper to find their next activity and review their own results and feedback."
+        ],
+        "improved": [
+          "The helper distinguishes submitted work, marked results and achieved criteria.",
+          "The helper works without server-generated narration on the existing hosting plan."
+        ],
+        "fixed": [
+          "Closing the helper returns students to their dashboard, with no change to their saved progress."
+        ]
+      },
+      "source": {
+        "frontend": "297274b384618331e69c6c25a7596c0b6b243a65",
+        "backend": "9015fa72f938bb5978c401dd5d2f19a71caabcb5"
+      }
+    },
     {
       "version": "2.34.0",
       "previousVersion": "2.33.0",
