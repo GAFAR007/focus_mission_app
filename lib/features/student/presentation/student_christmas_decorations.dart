@@ -10,6 +10,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'christmas_world_controller.dart';
 import 'christmas_world_card.dart';
+import 'helper_speech_coordinator.dart';
 import '../../../shared/models/christmas_voice_pack.dart';
 import 'package:flutter/material.dart';
 import '../../../shared/widgets/soft_panel.dart';
@@ -24,6 +25,19 @@ typedef ChristmasHomeBuilder =
     Widget Function(BuildContext context, Widget ornaments, Widget santa);
 
 class StudentChristmasDecorations extends StatefulWidget {
+  static HelperSceneBridge? helperScene(BuildContext context) {
+    final scope = context.getInheritedWidgetOfExactType<_ChristmasScope>();
+    return scope == null
+        ? null
+        : HelperSceneBridge(
+            scope.world,
+            scope.theme,
+            scope.motion,
+            scope.voices,
+            scope.level,
+          );
+  }
+
   const StudentChristmasDecorations({
     super.key,
     required this.builder,
@@ -169,6 +183,7 @@ class _StudentChristmasDecorationsState
         _world.level == 'off') {
       return;
     }
+    if (HelperSpeechCoordinator.active.value) return;
     for (final speech in _world.speeches) {
       if (speech.serial <= _lastVoiceSerial || speech.start > _world.time) {
         continue;
@@ -215,6 +230,7 @@ class _StudentChristmasDecorationsState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    HelperSpeechCoordinator.active.addListener(_helperSpeechChanged);
     _snow.addListener(_tickWorld);
     _staffLevel = widget.animationLevel;
     if (widget.theme != null) {
@@ -330,7 +346,10 @@ class _StudentChristmasDecorationsState
 
   void _updateMotion() {
     // WHY: Optional decoration must respect both local pause and accessibility.
-    final visible = _foreground && TickerMode.of(context);
+    final visible =
+        _foreground &&
+        TickerMode.of(context) &&
+        !HelperSpeechCoordinator.active.value;
     // WHY: A tune must stop when another route covers its student page.
     if (!visible || _paused || _level == 'off') {
       _bell.stop();
@@ -368,6 +387,7 @@ class _StudentChristmasDecorationsState
   void dispose() {
     _disposing = true;
     WidgetsBinding.instance.removeObserver(this);
+    HelperSpeechCoordinator.active.removeListener(_helperSpeechChanged);
     _refresh?.cancel();
     _request++;
     _snow.removeListener(_tickWorld);
@@ -376,6 +396,14 @@ class _StudentChristmasDecorationsState
     _atlas?.dispose();
     _bell.dispose();
     super.dispose();
+  }
+
+  void _helperSpeechChanged() {
+    if (mounted && !_disposing) {
+      _bell.stop();
+      _voiceBusy = false;
+      _updateMotion();
+    }
   }
 
   void _notice(String message) {
@@ -606,6 +634,8 @@ class _StudentChristmasDecorationsState
       onPlay: _play,
       onGift: _gift,
       world: _christmas ? _world : null,
+      voices: _voices,
+      level: _level,
       atlas: _atlas,
       onSpeech: _userSpeech,
       child: Builder(
@@ -639,6 +669,8 @@ class _ChristmasScope extends InheritedWidget {
     required this.onPlay,
     required this.onGift,
     this.world,
+    required this.voices,
+    required this.level,
     this.atlas,
     required this.onSpeech,
   });
@@ -648,14 +680,34 @@ class _ChristmasScope extends InheritedWidget {
   final ValueChanged<bool> onPlay;
   final VoidCallback onGift;
   final ChristmasWorldController? world;
+  final bool voices;
+  final String level;
   final ChristmasWorldAtlas? atlas;
   final ValueChanged<String> onSpeech;
   @override
   bool updateShouldNotify(_ChristmasScope oldWidget) =>
       motion != oldWidget.motion ||
       theme != oldWidget.theme ||
+      voices != oldWidget.voices ||
+      level != oldWidget.level ||
       atlas != oldWidget.atlas ||
       world != oldWidget.world;
+}
+
+/// A presentation lease; it never reads or writes academic records.
+class HelperSceneBridge {
+  HelperSceneBridge(
+    this.world,
+    this.theme,
+    this.motion,
+    this.voices,
+    this.level,
+  );
+  final ChristmasWorldController? world;
+  final String theme, level;
+  final bool motion, voices;
+  List<Map<String, dynamic>> enter() => world?.enterHelper() ?? const [];
+  void leave() => world?.leaveHelper();
 }
 
 /// Keeps surprises and snow inside the existing card, with no outer frame.

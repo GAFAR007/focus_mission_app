@@ -18,6 +18,7 @@ import 'dart:convert';
 import 'dart:math';
 import '../../shared/models/xp_journey.dart';
 import '../../shared/models/student_seasonal_theme.dart';
+import '../../shared/models/learning_helper_page.dart';
 
 import 'package:http/http.dart' as http;
 
@@ -92,6 +93,38 @@ class FocusMissionApi {
   FocusMissionApi({http.Client? client}) : _client = client ?? http.Client();
 
   final http.Client _client;
+
+  String _helperQuery(Map<String, dynamic> context) => Uri(
+    queryParameters: {
+      for (final entry in context.entries)
+        if (entry.value != null && entry.value.toString().isNotEmpty)
+          entry.key: entry.value.toString(),
+    },
+  ).query;
+
+  Future<LearningHelperPage> fetchLearningHelper({
+    required String token,
+    Map<String, dynamic> context = const {},
+  }) async {
+    return LearningHelperPage(
+      await _requestJson(
+        'GET',
+        '/student/helper?${_helperQuery(context)}',
+        token: token,
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> fetchLearningHelperSpeech({
+    required String token,
+    required Map<String, dynamic> context,
+    String speaker = 'robot',
+  }) => _requestJson(
+    'POST',
+    '/student/helper/speech?${_helperQuery({...context, 'speaker': speaker})}',
+    token: token,
+    body: const {},
+  );
 
   Future<SchoolAccessSession> verifySchoolAccess({required String code}) async {
     final json = await _requestJson(

@@ -6,10 +6,21 @@
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
 class StudentSeasonalTheme {
-  const StudentSeasonalTheme(this.id, this.name, this.months);
+  const StudentSeasonalTheme(
+    this.id,
+    this.name,
+    this.months, {
+    this.helperAccent = 0x31b5ba,
+    this.helperGround = 0xe1f0f6,
+    this.helperStyle = 'calm',
+  });
   final String id;
   final String name;
   final List<int> months;
+  // WHY: The existing catalog also owns helper styling. New themes inherit a
+  // calm scene unless their catalog entry selects another seasonal asset set.
+  final int helperAccent, helperGround;
+  final String helperStyle;
 
   static const monthNames = [
     'January',
@@ -26,12 +37,40 @@ class StudentSeasonalTheme {
     'December',
   ];
   static const available = [
-    StudentSeasonalTheme('winter', 'Winter sparkle', [1]),
-    StudentSeasonalTheme('kindness', 'Kindness & friendship', [2]),
+    StudentSeasonalTheme(
+      'winter',
+      'Winter sparkle',
+      [1],
+      helperAccent: 0x7994c9,
+      helperGround: 0xdce9fa,
+      helperStyle: 'winter',
+    ),
+    StudentSeasonalTheme(
+      'kindness',
+      'Kindness & friendship',
+      [2],
+      helperAccent: 0xc879a3,
+      helperGround: 0xf2e7f6,
+      helperStyle: 'kindness',
+    ),
     // WHY: Easter moves between March and April; staff choose the appropriate
     // lesson date rather than an invented fixed annual holiday date.
-    StudentSeasonalTheme('easter', 'Easter garden', [3, 4]),
-    StudentSeasonalTheme('christmas', 'Christmas surprises', [12]),
+    StudentSeasonalTheme(
+      'easter',
+      'Easter garden',
+      [3, 4],
+      helperAccent: 0x7ea877,
+      helperGround: 0xe6f5ee,
+      helperStyle: 'easter',
+    ),
+    StudentSeasonalTheme(
+      'christmas',
+      'Christmas surprises',
+      [12],
+      helperAccent: 0x31b5ba,
+      helperGround: 0xe1edf5,
+      helperStyle: 'christmas',
+    ),
     StudentSeasonalTheme('calm', 'Calm stars', []),
   ];
   static StudentSeasonalTheme? find(String id) {

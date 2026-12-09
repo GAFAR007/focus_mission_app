@@ -126,6 +126,39 @@ class ChristmasWorldController extends ChangeNotifier {
   double _presenceAfter = 0;
   String? get speakingActor => actors.where((a) => a.speaking).firstOrNull?.id;
 
+  final _helperLocations = <String, int?>{};
+  List<Map<String, dynamic>> enterHelper() {
+    // WHY: Lease existing identities instead of spawning independent copies.
+    // The dashboard clock is paused by the shared speech coordinator.
+    if (_helperLocations.isNotEmpty) return const [];
+    final guests = <Map<String, dynamic>>[];
+    for (final actor in activeActors) {
+      _helperLocations[actor.id] = actor.location;
+      guests.add({
+        'id': actor.id,
+        'kind': actor.kind,
+        'emotion': actor.emotion.name,
+        'carriedObject': actor.carriedObject,
+        'facingLeft': actor.facingLeft,
+      });
+      actor.location = -777;
+      actor.speaking = false;
+      actor.mouth = 0;
+    }
+    _emit();
+    return guests;
+  }
+
+  void leaveHelper() {
+    for (final actor in actors) {
+      if (_helperLocations.containsKey(actor.id)) {
+        actor.location = _helperLocations[actor.id];
+      }
+    }
+    _helperLocations.clear();
+    _emit();
+  }
+
   void setSpeaking(String id, bool value, [double mouth = 0]) {
     for (final actor in actors) {
       actor.speaking = value && actor.id == id;

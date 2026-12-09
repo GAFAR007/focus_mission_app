@@ -13,7 +13,18 @@
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:audioplayers/audioplayers.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/utils/focus_mission_api.dart';
+import '../../../shared/models/learning_helper_page.dart';
+import '../../../shared/models/student_seasonal_theme.dart';
+import 'helper_world.dart';
+import 'helper_speech_coordinator.dart';
+import 'student_christmas_decorations.dart';
 
 import '../../../core/constants/app_palette.dart';
 import '../../../core/constants/app_spacing.dart';
@@ -30,7 +41,13 @@ Future<void> showFlexibleLearningHelperSheet(
   required List<TodaySchedule> timetable,
   required List<StudentSubjectReportSummary> subjects,
   required StudentSubjectReportLoader loadSubjectReport,
+  FocusMissionApi? api,
+  HelperSceneBridge? scene,
+  Future<void> Function(String)? openMission,
+  Future<void> Function(String)? openResult,
 }) {
+  HelperSpeechCoordinator.acquire();
+  final guests = scene?.enter() ?? <Map<String, dynamic>>[];
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -42,13 +59,679 @@ Future<void> showFlexibleLearningHelperSheet(
       timetable: timetable,
       subjects: subjects,
       loadSubjectReport: loadSubjectReport,
+      api: api,
+      scene: scene,
+      guests: guests,
+      openMission: openMission,
+      openResult: openResult,
+    ),
+  ).whenComplete(() {
+    scene?.leave();
+    HelperSpeechCoordinator.release();
+  });
+}
+
+/// The existing helper now renders one server-authored page at a time.
+class FlexibleLearningHelperSheet extends StatefulWidget {
+  const FlexibleLearningHelperSheet({
+    super.key,
+    required this.session,
+    required this.dashboard,
+    required this.timetable,
+    required this.subjects,
+    required this.loadSubjectReport,
+    this.api,
+    this.scene,
+    this.guests = const [],
+    this.openMission,
+    this.openResult,
+  });
+  final AuthSession session;
+  final StudentDashboardData dashboard;
+  final List<TodaySchedule> timetable;
+  final List<StudentSubjectReportSummary> subjects;
+  final StudentSubjectReportLoader loadSubjectReport;
+  final FocusMissionApi? api;
+  final HelperSceneBridge? scene;
+  final List<Map<String, dynamic>> guests;
+  final Future<void> Function(String)? openMission, openResult;
+  @override
+  State<FlexibleLearningHelperSheet> createState() => _LivingHelperState();
+}
+
+class _LivingHelperState extends State<FlexibleLearningHelperSheet>
+    with WidgetsBindingObserver {
+  late final _api = widget.api ?? FocusMissionApi();
+  AudioPlayer? _audioPlayer;
+  AudioPlayer get _player {
+    if (_audioPlayer != null) return _audioPlayer!;
+    final player = _audioPlayer = AudioPlayer();
+    _position = player.onPositionChanged.listen((position) {
+      if (!mounted || !_speaking) return;
+      final envelope = _recording?['envelope'] as List? ?? [];
+      final index = (position.inMilliseconds / 100).floor();
+      setState(
+        () => _mouth = index < envelope.length
+            ? (envelope[index] as num).toDouble()
+            : 0,
+      );
+    });
+    _complete = player.onPlayerComplete.listen((_) => _finishedSpeaking());
+    return player;
+  }
+
+  final _history = <Map<String, dynamic>>[];
+  LearningHelperPage? _page;
+  SharedPreferences? _preferences;
+  Map<String, dynamic>? _recording;
+  StreamSubscription<Duration>? _position;
+  StreamSubscription<void>? _complete;
+  Timer? _refresh;
+  bool _loading = true,
+      _voices = true,
+      _speaking = false,
+      _paused = false,
+      _simple = false,
+      _foreground = true;
+  int _request = 0, _navigation = 0;
+  double _mouth = 0;
+  String _audioLabel = '', _guestId = '', _speaker = 'robot';
+  DateTime? _lastSupport;
+  Timer? _visit;
+  int _visitorIndex = 0;
+  String get _level {
+    const levels = ['off', 'calm', 'interactive'];
+    final staff = levels.indexOf(_page?.animationLevel ?? 'calm');
+    final local = levels.indexOf(widget.scene?.level ?? 'interactive');
+    return levels[(staff < local ? staff : local).clamp(0, 2)];
+  }
+
+  String get _voiceKey => 'helper.voice.${widget.session.user.id}';
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _initialize();
+    // WHY: One leased companion visits at a time; never create a second actor.
+    _visit = Timer.periodic(const Duration(seconds: 38), (_) {
+      if (!mounted ||
+          !_foreground ||
+          _speaking ||
+          _paused ||
+          _page?.theme != 'christmas' ||
+          widget.guests.isEmpty ||
+          _level != 'interactive' ||
+          widget.scene?.motion == false) {
+        return;
+      }
+      setState(
+        () => _guestId = widget
+            .guests[(++_visitorIndex) % widget.guests.length]['id']
+            .toString(),
+      );
+    });
+    _refresh = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _refreshTheme(),
+    );
+  }
+
+  Future<void> _initialize() async {
+    _preferences = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    _voices = _preferences!.getBool(_voiceKey) ?? widget.scene?.voices ?? true;
+    await _navigate(const {'view': 'home'}, remember: false);
+  }
+
+  Future<void> _refreshTheme() async {
+    if (!_foreground || _loading || _page == null || _simple) return;
+    final navigation = _navigation;
+    try {
+      final page = await _api.fetchLearningHelper(
+        token: widget.session.token,
+        context: _page!.context,
+      );
+      if (!mounted || navigation != _navigation) return;
+      if (page.theme != _page!.theme ||
+          page.animationLevel != _page!.animationLevel ||
+          page.voiceApproved != _page!.voiceApproved) {
+        _request++;
+        await _stop();
+        if (mounted) {
+          setState(() {
+            _page = page;
+            _guestId = '';
+          });
+        }
+      }
+    } catch (_) {
+      /* WHY: An optional theme refresh never interrupts the current report. */
+    }
+  }
+
+  Future<void> _stop() async {
+    _speaking = false;
+    _paused = false;
+    _mouth = 0;
+    if (_speaker != 'robot') _recording = null;
+    await _audioPlayer?.stop();
+  }
+
+  Future<void> _navigate(
+    Map<String, dynamic> context, {
+    bool remember = true,
+  }) async {
+    final navigation = ++_navigation;
+    ++_request;
+    await _stop();
+    if (!mounted || navigation != _navigation) return;
+    if (remember && _page != null) _history.add(_page!.context);
+    setState(() {
+      _loading = true;
+      _audioLabel = '';
+      _recording = null;
+    });
+    try {
+      final page = await _api.fetchLearningHelper(
+        token: widget.session.token,
+        context: context,
+      );
+      if (!mounted || navigation != _navigation) return;
+      setState(() {
+        _page = page;
+        _loading = false;
+        _guestId =
+            page.theme == 'christmas' &&
+                _level == 'interactive' &&
+                widget.guests.isNotEmpty
+            ? widget.guests
+                  .firstWhere(
+                    (g) => g['kind'] == 'elf',
+                    orElse: () => widget.guests.first,
+                  )['id']
+                  .toString()
+            : '';
+      });
+      if (_voices && page.voiceApproved && _foreground) {
+        unawaited(_speak(_request));
+      }
+    } catch (_) {
+      if (!mounted || navigation != _navigation) return;
+      setState(() {
+        _loading = false;
+        _page = LearningHelperPage({
+          'title': 'Your learning helper',
+          'text':
+              'Your learning information could not load just now. Try again, or use the simple helper.',
+          'theme': widget.scene?.theme ?? 'off',
+          'actions': [
+            {'label': 'Try again', 'context': context},
+            {'label': 'Use simple helper', 'simple': true},
+          ],
+        });
+      });
+    }
+  }
+
+  Future<void> _speak(int request) async {
+    if (_page == null || !_voices || !_page!.voiceApproved || !_foreground) {
+      return;
+    }
+    setState(() {
+      _speaker = 'robot';
+      _audioLabel = 'Preparing your voice…';
+    });
+    try {
+      final recording =
+          _recording ??
+          await _api.fetchLearningHelperSpeech(
+            token: widget.session.token,
+            context: _page!.context,
+          );
+      // WHY: Rapid selections invalidate old speech even if inference completes
+      // later. Only the response currently visible may start playing.
+      if (!mounted || request != _request || !_voices || !_foreground) return;
+      _recording = recording;
+      await _player.play(
+        BytesSource(
+          Uint8List.fromList(base64Decode(recording['audio'] as String)),
+          mimeType: recording['mime']?.toString() ?? 'audio/wav',
+        ),
+      );
+      if (!mounted || request != _request) {
+        await _audioPlayer?.stop();
+        return;
+      }
+      setState(() {
+        _speaking = true;
+        _paused = false;
+        _audioLabel = 'Speaking';
+      });
+    } catch (_) {
+      if (mounted && request == _request) {
+        setState(() => _audioLabel = 'Text is ready. Replay to try listening.');
+      }
+    }
+  }
+
+  Future<void> _finishedSpeaking() async {
+    if (!mounted) return;
+    final primary = _speaker == 'robot';
+    setState(() {
+      _speaking = false;
+      _mouth = 0;
+      _audioLabel = '';
+      if (!primary) _recording = null;
+    });
+    final reduced =
+        MediaQuery.disableAnimationsOf(context) ||
+        MediaQuery.accessibleNavigationOf(context);
+    if (!primary ||
+        !_voices ||
+        !_foreground ||
+        _guestId.isEmpty ||
+        reduced ||
+        widget.scene?.motion == false ||
+        _level != 'interactive' ||
+        !const ['celebrate', 'support'].contains(_page?.emotion) ||
+        (_lastSupport != null &&
+            DateTime.now().difference(_lastSupport!).inSeconds < 60)) {
+      return;
+    }
+    final request = _request;
+    _lastSupport = DateTime.now();
+    try {
+      final recording = await _api.fetchLearningHelperSpeech(
+        token: widget.session.token,
+        context: _page!.context,
+        speaker: _guestId,
+      );
+      if (!mounted || request != _request || !_voices || !_foreground) return;
+      setState(() {
+        _speaker = _guestId;
+        _recording = recording;
+      });
+      await _player.play(
+        BytesSource(
+          Uint8List.fromList(base64Decode(recording['audio'] as String)),
+          mimeType: 'audio/wav',
+        ),
+      );
+      if (!mounted || request != _request) {
+        await _audioPlayer?.stop();
+        return;
+      }
+      setState(() {
+        _speaking = true;
+        _audioLabel = recording['text']?.toString() ?? 'A little encouragement';
+      });
+    } catch (_) {
+      /* WHY: Optional companion speech never interrupts learning. */
+    }
+  }
+
+  Future<void> _action(Map<String, dynamic> action) async {
+    if (action['simple'] == true) {
+      await _stop();
+      if (mounted) setState(() => _simple = true);
+      return;
+    }
+    final context = action['context'];
+    if (context is Map) {
+      await _navigate(Map<String, dynamic>.from(context));
+      return;
+    }
+    final mission = action['openMissionId']?.toString(),
+        result = action['openResultId']?.toString();
+    final callback = mission != null ? widget.openMission : widget.openResult;
+    if (callback != null && (mission != null || result != null)) {
+      // WHY: Opening is an explicit student action. Existing dashboard callbacks
+      // retain all normal authorization, Learn First and submission behavior.
+      _request++;
+      await _stop();
+      if (!mounted) return;
+      Navigator.of(this.context).pop();
+      await callback(mission ?? result!);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (!_foreground) {
+      _request++;
+      unawaited(_stop());
+    }
+  }
+
+  @override
+  void dispose() {
+    _request++;
+    WidgetsBinding.instance.removeObserver(this);
+    _refresh?.cancel();
+    _visit?.cancel();
+    _position?.cancel();
+    _complete?.cancel();
+    _audioPlayer?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_simple) {
+      return _SimpleHelperSheet(
+        session: widget.session,
+        dashboard: widget.dashboard,
+        timetable: widget.timetable,
+        subjects: widget.subjects,
+        loadSubjectReport: widget.loadSubjectReport,
+      );
+    }
+    final page = _page;
+    final reduced =
+        MediaQuery.disableAnimationsOf(context) ||
+        MediaQuery.accessibleNavigationOf(context) ||
+        widget.scene?.motion == false;
+    final theme =
+        StudentSeasonalTheme.find(
+          page?.theme ?? widget.scene?.theme ?? 'off',
+        ) ??
+        StudentSeasonalTheme.available.last;
+    final ground = Color(0xFF000000 | theme.helperGround);
+    final colors = [Color.lerp(ground, Colors.white, .62)!, ground];
+    final size = MediaQuery.sizeOf(context);
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 680,
+          maxHeight: size.height * .94,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Material(
+            color: colors.first,
+            borderRadius: BorderRadius.circular(28),
+            clipBehavior: Clip.antiAlias,
+            child: SingleChildScrollView(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'FlexibleLearning Helper',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Close helper',
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ],
+                    ),
+                    SizedBox(
+                      height: size.height < 600 ? 140 : 200,
+                      child: HelperWorld(
+                        state: {
+                          'theme': page?.theme ?? widget.scene?.theme ?? 'off',
+                          'style': theme.helperStyle,
+                          'accent': theme.helperAccent,
+                          'ground': theme.helperGround,
+                          'emotion': _loading
+                              ? 'thinking'
+                              : page?.emotion ?? 'listening',
+                          'mouth': _mouth,
+                          'reduced': reduced,
+                          'level': _level,
+                          'guests': widget.guests,
+                          'guestId': _guestId,
+                          'speaker': _speaker,
+                        },
+                      ),
+                    ),
+                    if (_history.isNotEmpty ||
+                        page?.breadcrumbs.isNotEmpty == true)
+                      Row(
+                        children: [
+                          IconButton(
+                            tooltip: 'Back',
+                            onPressed: _history.isEmpty
+                                ? null
+                                : () => _navigate(
+                                    _history.removeLast(),
+                                    remember: false,
+                                  ),
+                            icon: const Icon(Icons.arrow_back_rounded),
+                          ),
+                          IconButton(
+                            tooltip: 'Helper home',
+                            onPressed: () {
+                              _history.clear();
+                              _navigate(const {
+                                'view': 'home',
+                              }, remember: false);
+                            },
+                            icon: const Icon(Icons.home_outlined),
+                          ),
+                          Expanded(
+                            child: Text(
+                              page?.breadcrumbs.join(' › ') ?? '',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                        ],
+                      ),
+                    Text(
+                      _loading
+                          ? 'One moment…'
+                          : page?.title ?? 'Your learning helper',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      page?.text ?? 'Let’s take one small step together.',
+                      style: Theme.of(context).textTheme.bodyLarge,
+                    ),
+                    if (page?.progress case final progress?) ...[
+                      const SizedBox(height: 12),
+                      Text('${progress['label']}: ${progress['percent']}%'),
+                      LinearProgressIndicator(
+                        value: ((progress['percent'] as num? ?? 0) / 100).clamp(
+                          0,
+                          1,
+                        ),
+                        minHeight: 7,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ],
+                    if (page?.metrics.isNotEmpty == true)
+                      ExpansionTile(
+                        title: const Text('More about this subject'),
+                        children: [
+                          for (final metric in page!.metrics)
+                            ListTile(
+                              title: Text(metric['label'].toString()),
+                              trailing: Text(metric['value'].toString()),
+                            ),
+                        ],
+                      ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 2,
+                      children: [
+                        IconButton(
+                          tooltip: _voices
+                              ? 'Mute helper'
+                              : 'Enable helper voice',
+                          onPressed: () async {
+                            _request++;
+                            await _stop();
+                            if (!mounted) return;
+                            setState(() => _voices = !_voices);
+                            await _preferences?.setBool(_voiceKey, _voices);
+                            if (_voices) unawaited(_speak(_request));
+                          },
+                          icon: Icon(
+                            _voices
+                                ? Icons.volume_up_outlined
+                                : Icons.volume_off_outlined,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: _paused ? 'Resume' : 'Pause',
+                          onPressed: !_speaking && !_paused
+                              ? null
+                              : () async {
+                                  if (_paused) {
+                                    await _player.resume();
+                                  } else {
+                                    await _player.pause();
+                                  }
+                                  if (mounted) {
+                                    setState(() {
+                                      _paused = !_paused;
+                                      _speaking = !_paused;
+                                      _mouth = 0;
+                                    });
+                                  }
+                                },
+                          icon: Icon(
+                            _paused
+                                ? Icons.play_arrow_rounded
+                                : Icons.pause_rounded,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Replay',
+                          onPressed: _voices && page?.voiceApproved == true
+                              ? () async {
+                                  _request++;
+                                  _recording = null;
+                                  await _stop();
+                                  if (mounted) unawaited(_speak(_request));
+                                }
+                              : null,
+                          icon: const Icon(Icons.replay_rounded),
+                        ),
+                        IconButton(
+                          tooltip: 'Stop speaking',
+                          onPressed: () async {
+                            _request++;
+                            await _stop();
+                            if (mounted) setState(() => _audioLabel = '');
+                          },
+                          icon: const Icon(Icons.stop_rounded),
+                        ),
+                        if (_audioLabel.isNotEmpty)
+                          SizedBox(
+                            width: size.width.clamp(0, 600).toDouble() - 80,
+                            child: Text(
+                              _audioLabel,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (_loading) const LinearProgressIndicator(minHeight: 4),
+                    if (!_loading && page != null) ...[
+                      for (final item in page.items)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: item['context'] != null
+                              ? _HelperAction(
+                                  action: item,
+                                  onTap: () => _action(item),
+                                )
+                              : ListTile(
+                                  title: Text(item['label']?.toString() ?? ''),
+                                  subtitle: item['date'] == null
+                                      ? null
+                                      : Text(
+                                          item['date']
+                                              .toString()
+                                              .split('T')
+                                              .first,
+                                        ),
+                                ),
+                        ),
+                      for (final action in page.actions)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: _HelperAction(
+                            action: action,
+                            onTap: () => _action(action),
+                          ),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HelperAction extends StatelessWidget {
+  const _HelperAction({required this.action, required this.onTap});
+  final Map<String, dynamic> action;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => OutlinedButton(
+    onPressed: onTap,
+    style: OutlinedButton.styleFrom(
+      minimumSize: const Size(double.infinity, 52),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    ),
+    child: Row(
+      children: [
+        if (action['status'] != null) ...[
+          Icon(
+            Icons.circle,
+            size: 12,
+            color: switch (action['status']) {
+              'Achieved' => const Color(0xFF23836F),
+              'In progress' => const Color(0xFF3379B7),
+              'Needs improvement' => const Color(0xFFAB770D),
+              'Submitted' || 'Awaiting marking' => const Color(0xFF8060B0),
+              _ => const Color(0xFF75818F),
+            },
+          ),
+          const SizedBox(width: 10),
+        ],
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(action['label']?.toString() ?? ''),
+              if (action['status'] != null)
+                Text(
+                  '${action['status']}${action['score'] != null ? ' · ${action['score']}%' : ''}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+            ],
+          ),
+        ),
+        const Icon(Icons.chevron_right_rounded),
+      ],
     ),
   );
 }
 
-class FlexibleLearningHelperSheet extends StatefulWidget {
-  const FlexibleLearningHelperSheet({
-    super.key,
+class _SimpleHelperSheet extends StatefulWidget {
+  const _SimpleHelperSheet({
     required this.session,
     required this.dashboard,
     required this.timetable,
@@ -63,12 +746,11 @@ class FlexibleLearningHelperSheet extends StatefulWidget {
   final StudentSubjectReportLoader loadSubjectReport;
 
   @override
-  State<FlexibleLearningHelperSheet> createState() =>
+  State<_SimpleHelperSheet> createState() =>
       _FlexibleLearningHelperSheetState();
 }
 
-class _FlexibleLearningHelperSheetState
-    extends State<FlexibleLearningHelperSheet> {
+class _FlexibleLearningHelperSheetState extends State<_SimpleHelperSheet> {
   final ScrollController _scrollController = ScrollController();
   final List<_HelperMessage> _messages = <_HelperMessage>[];
   bool _isBusy = false;

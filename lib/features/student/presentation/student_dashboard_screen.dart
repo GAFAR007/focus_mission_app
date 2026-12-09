@@ -100,6 +100,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
       <String, Future<StudentSubjectReportData>>{};
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _todaySectionKey = GlobalKey();
+  final GlobalKey _helperSceneKey = GlobalKey();
   bool _isPopupStorageReady = false;
   bool _isPopupVisible = false;
   bool _hasQueuedDailyLoginBonus = false;
@@ -241,6 +242,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                 .where((m) => m.assignmentStatus == 'completed')
                 .length,
             builder: (context, christmasOrnaments, santa) => Stack(
+              key: _helperSceneKey,
               children: [
                 SingleChildScrollView(
                   controller: _scrollController,
@@ -660,7 +662,8 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                   right: AppSpacing.screen,
                   bottom: AppSpacing.screen,
                   child: _HelperBubbleButton(
-                    onTap: () => _openHelper(data, mySubjects),
+                    onTap: () =>
+                        _openHelper(data, mySubjects, sceneContext: context),
                   ),
                 ),
               ],
@@ -1567,8 +1570,9 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
 
   Future<void> _openHelper(
     _StudentScreenData data,
-    List<StudentSubjectReportSummary> subjects,
-  ) {
+    List<StudentSubjectReportSummary> subjects, {
+    BuildContext? sceneContext,
+  }) {
     return showFlexibleLearningHelperSheet(
       context,
       session: _session,
@@ -1576,6 +1580,36 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
       timetable: data.timetable,
       subjects: subjects,
       loadSubjectReport: _loadSubjectReport,
+      api: _api,
+      scene: StudentChristmasDecorations.helperScene(
+        sceneContext ?? _helperSceneKey.currentContext ?? context,
+      ),
+      openMission: (id) async {
+        // WHY: The helper never starts work itself; the established explicit
+        // mission action retains all learning and assignment checks.
+        final mission = data.dashboard.assignedMissions
+            .where((m) => m.id == id)
+            .firstOrNull;
+        if (mission != null && mounted) {
+          await _openAssignedMission(mission);
+        } else if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Your assignments have changed. Refresh Available Missions to open the latest work.'),
+          ));
+        }
+      },
+      openResult: (id) async {
+        if (!mounted) return;
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) => StudentResultReportScreen(
+              session: _session,
+              resultPackageId: id,
+              api: _api,
+            ),
+          ),
+        );
+      },
     );
   }
 

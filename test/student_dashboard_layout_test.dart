@@ -18,6 +18,7 @@ import 'package:focus_mission_app/features/student/presentation/student_subject_
 import 'package:focus_mission_app/features/student/presentation/student_result_report_screen.dart';
 import 'package:focus_mission_app/features/student/presentation/flexible_learning_helper_sheet.dart';
 import 'package:focus_mission_app/shared/models/focus_mission_models.dart';
+import 'package:focus_mission_app/shared/models/learning_helper_page.dart';
 import 'package:focus_mission_app/shared/widgets/profile_avatar_button.dart';
 import 'package:focus_mission_app/shared/widgets/focus_scaffold.dart';
 import 'package:focus_mission_app/shared/widgets/progress_hero_card.dart';
@@ -48,6 +49,25 @@ class _StudentApi extends FocusMissionApi {
   String? requestedSubject;
   String? requestedResult;
   _StudentApi({this.scheduled = false});
+
+  @override
+  Future<LearningHelperPage> fetchLearningHelper({
+    required String token,
+    Map<String, dynamic> context = const {},
+  }) async => LearningHelperPage({
+    'title': 'Your learning helper',
+    'text': 'Hello, Student! Choose one small step.',
+    'context': context,
+    'theme': 'off',
+    'animationLevel': 'off',
+    'voiceApproved': false,
+    'actions': [
+      {
+        'label': 'My subjects',
+        'context': {'view': 'subjects'},
+      },
+    ],
+  });
 
   TodaySchedule get schedule => TodaySchedule.fromJson({
     'day': 'Monday',
