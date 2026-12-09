@@ -147,6 +147,17 @@ void main() {
       },
     );
   }
+  testWidgets('an idle helper does not poll the backend', (tester) async {
+    SharedPreferences.setMockInitialValues({'helper.voice.own': false});
+    final api = HelperApi();
+    await pumpHelper(tester, api, 390);
+    expect(api.calls, hasLength(1));
+    await tester.pump(const Duration(minutes: 2));
+    expect(api.calls, hasLength(1));
+    await tester.tap(find.byTooltip('Close helper'));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('saved mute stays muted; stale navigation cannot replace Home', (
     tester,
   ) async {

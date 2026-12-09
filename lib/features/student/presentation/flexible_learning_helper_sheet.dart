@@ -126,7 +126,6 @@ class _LivingHelperState extends State<FlexibleLearningHelperSheet>
   Map<String, dynamic>? _recording;
   StreamSubscription<Duration>? _position;
   StreamSubscription<void>? _complete;
-  Timer? _refresh;
   bool _loading = true,
       _voices = true,
       _speaking = false,
@@ -170,10 +169,8 @@ class _LivingHelperState extends State<FlexibleLearningHelperSheet>
             .toString(),
       );
     });
-    _refresh = Timer.periodic(
-      const Duration(seconds: 30),
-      (_) => _refreshTheme(),
-    );
+    // WHY: Idle helpers must not poll Render. A student navigation request
+    // refreshes the current theme and available controls.
   }
 
   Future<void> _initialize() async {
@@ -181,32 +178,6 @@ class _LivingHelperState extends State<FlexibleLearningHelperSheet>
     if (!mounted) return;
     _voices = _preferences!.getBool(_voiceKey) ?? widget.scene?.voices ?? true;
     await _navigate(const {'view': 'home'}, remember: false);
-  }
-
-  Future<void> _refreshTheme() async {
-    if (!_foreground || _loading || _page == null || _simple) return;
-    final navigation = _navigation;
-    try {
-      final page = await _api.fetchLearningHelper(
-        token: widget.session.token,
-        context: _page!.context,
-      );
-      if (!mounted || navigation != _navigation) return;
-      if (page.theme != _page!.theme ||
-          page.animationLevel != _page!.animationLevel ||
-          page.voiceApproved != _page!.voiceApproved) {
-        _request++;
-        await _stop();
-        if (mounted) {
-          setState(() {
-            _page = page;
-            _guestId = '';
-          });
-        }
-      }
-    } catch (_) {
-      /* WHY: An optional theme refresh never interrupts the current report. */
-    }
   }
 
   Future<void> _stop() async {
@@ -408,7 +379,6 @@ class _LivingHelperState extends State<FlexibleLearningHelperSheet>
   void dispose() {
     _request++;
     WidgetsBinding.instance.removeObserver(this);
-    _refresh?.cancel();
     _visit?.cancel();
     _position?.cancel();
     _complete?.cancel();
