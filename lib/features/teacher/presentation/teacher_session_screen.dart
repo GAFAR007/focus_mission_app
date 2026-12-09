@@ -23,6 +23,8 @@
  * Task Focus ZIP selection uses school-configured half-terms and marked work.
  * A local appearance toggle changes the home canvas while preserving dashboard colours.
  * Temporary student-device access skips session persistence and pops on sign-out.
+ * Owner-approved Christmas controls default to Interactive with free voices and
+ * effects; presentation never changes the selected student settings.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
@@ -31,6 +33,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../shared/widgets/student_seasonal_theme_panel.dart';
 import '../../../shared/widgets/pong_access_panel.dart';
+import '../../student/presentation/student_christmas_decorations.dart';
+import '../../../shared/models/christmas_voice_pack.dart';
 
 import '../../../core/constants/app_palette.dart';
 import '../../../core/constants/app_spacing.dart';
@@ -505,7 +509,17 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => StudentChristmasDecorations(
+    theme: 'christmas',
+    animationLevel: 'interactive',
+    approvedVoicePack: ChristmasVoicePack.version,
+    session: _session,
+    // WHY: The owner approved this free presentation for all teachers. Explicit
+    // staff settings never query or modify the selected learner's preference.
+    builder: (context, ornaments, santa) => _buildWorkspace(context, ornaments),
+  );
+
+  Widget _buildWorkspace(BuildContext context, Widget ornaments) {
     return FocusScaffold(
       canvasBrightness:
           _homeAppearance ?? MediaQuery.platformBrightnessOf(context),
@@ -531,6 +545,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                       onProfileTap: _openProfile,
                       appearanceAction: _appearanceAction,
                     ),
+                    ornaments,
                     const SizedBox(height: AppSpacing.section),
                     SoftPanel(
                       child: Column(
@@ -737,6 +752,7 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                   onProfileTap: _openProfile,
                   appearanceAction: _appearanceAction,
                 ),
+                ornaments,
                 const SizedBox(height: AppSpacing.section),
                 _StudentContextCard(
                   student: workspace.selectedStudent,
@@ -956,89 +972,95 @@ class _TeacherSessionScreenState extends State<TeacherSessionScreen> {
                   ),
                 ],
                 const SizedBox(height: AppSpacing.item),
-                WeeklyTimetableCalendar(
-                  solidPanel: true,
-                  title: 'Teacher Timetable',
-                  subtitle:
-                      '${workspace.selectedStudent.name}\'s Monday to Sunday planner with a full month view.',
-                  entries: workspace.timetable,
-                  date: _selectedLessonDate,
-                  actionLabel: _showTeacherTimetableEditor
-                      ? 'Hide subject editor'
-                      : 'Add subject to timetable',
-                  actionIcon: _showTeacherTimetableEditor
-                      ? Icons.keyboard_arrow_up_rounded
-                      : Icons.add_circle_outline_rounded,
-                  onActionPressed: () =>
-                      _toggleTeacherTimetableEditor(workspace),
-                  inlineEditor: _showTeacherTimetableEditor
-                      ? _TeacherTimetableInlineEditor(
-                          selectedDate: _selectedLessonDate,
-                          isWeekend: _isWeekendDate(_selectedLessonDate),
-                          hasSchedule:
-                              _scheduleForDate(
+                ChristmasScatter(
+                  seed: 510,
+                  label: 'Teacher timetable',
+                  child: WeeklyTimetableCalendar(
+                    solidPanel: true,
+                    title: 'Teacher Timetable',
+                    subtitle:
+                        '${workspace.selectedStudent.name}\'s Monday to Sunday planner with a full month view.',
+                    entries: workspace.timetable,
+                    date: _selectedLessonDate,
+                    actionLabel: _showTeacherTimetableEditor
+                        ? 'Hide subject editor'
+                        : 'Add subject to timetable',
+                    actionIcon: _showTeacherTimetableEditor
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.add_circle_outline_rounded,
+                    onActionPressed: () =>
+                        _toggleTeacherTimetableEditor(workspace),
+                    inlineEditor: _showTeacherTimetableEditor
+                        ? _TeacherTimetableInlineEditor(
+                            selectedDate: _selectedLessonDate,
+                            isWeekend: _isWeekendDate(_selectedLessonDate),
+                            hasSchedule:
+                                _scheduleForDate(
+                                  workspace.timetable,
+                                  _selectedLessonDate,
+                                ) !=
+                                null,
+                            hasTeacherSubjects:
+                                workspace.teacherSubjects.isNotEmpty,
+                            hasEditableSlot: _teacherAllowedTimetableSlots(
+                              workspace,
+                              _selectedLessonDate,
+                            ).isNotEmpty,
+                            selectedRoom: _selectedTeacherTimetableRoom,
+                            roomOptions: _teacherTimetableRoomOptions,
+                            selectedSessionType:
+                                _selectedTeacherTimetableSessionType,
+                            selectedSubjectId:
+                                _selectedTeacherTimetableSubjectId,
+                            isSaving: _isSavingTeacherTimetable,
+                            slotOptions: _teacherAllowedTimetableSlots(
+                              workspace,
+                              _selectedLessonDate,
+                            ),
+                            subjectOptions: workspace.teacherSubjects,
+                            onSessionChanged: (value) => setState(() {
+                              _selectedTeacherTimetableSessionType = value;
+                              final schedule = _scheduleForDate(
                                 workspace.timetable,
                                 _selectedLessonDate,
-                              ) !=
-                              null,
-                          hasTeacherSubjects:
-                              workspace.teacherSubjects.isNotEmpty,
-                          hasEditableSlot: _teacherAllowedTimetableSlots(
-                            workspace,
-                            _selectedLessonDate,
-                          ).isNotEmpty,
-                          selectedRoom: _selectedTeacherTimetableRoom,
-                          roomOptions: _teacherTimetableRoomOptions,
-                          selectedSessionType:
-                              _selectedTeacherTimetableSessionType,
-                          selectedSubjectId: _selectedTeacherTimetableSubjectId,
-                          isSaving: _isSavingTeacherTimetable,
-                          slotOptions: _teacherAllowedTimetableSlots(
-                            workspace,
-                            _selectedLessonDate,
-                          ),
-                          subjectOptions: workspace.teacherSubjects,
-                          onSessionChanged: (value) => setState(() {
-                            _selectedTeacherTimetableSessionType = value;
-                            final schedule = _scheduleForDate(
-                              workspace.timetable,
-                              _selectedLessonDate,
-                            );
-                            final currentSubject = value == 'afternoon'
-                                ? schedule?.afternoonMission
-                                : schedule?.morningMission;
-                            if (currentSubject != null &&
-                                workspace.teacherSubjects.any(
-                                  (subject) => subject.id == currentSubject.id,
-                                )) {
-                              _selectedTeacherTimetableSubjectId =
-                                  currentSubject.id;
-                            } else if (workspace.teacherSubjects.isNotEmpty) {
-                              _selectedTeacherTimetableSubjectId =
-                                  workspace.teacherSubjects.first.id;
-                            }
-                            _selectedTeacherTimetableRoom =
-                                _teacherTimetableRoomForSession(
-                                  schedule: schedule,
-                                  sessionType: value,
-                                );
-                          }),
-                          onSubjectChanged: (value) => setState(
-                            () => _selectedTeacherTimetableSubjectId = value,
-                          ),
-                          onRoomChanged: (value) => setState(
-                            () => _selectedTeacherTimetableRoom = value,
-                          ),
-                          onSave: () => _saveTeacherTimetableEntry(workspace),
-                        )
-                      : null,
-                  onDateChanged: (date) {
-                    setState(() {
-                      _selectedLessonDate = date;
-                      _syncTeacherTimetableEditor(workspace, date);
-                    });
-                    _refreshTargetsForSelectedLessonDate(workspace, date);
-                  },
+                              );
+                              final currentSubject = value == 'afternoon'
+                                  ? schedule?.afternoonMission
+                                  : schedule?.morningMission;
+                              if (currentSubject != null &&
+                                  workspace.teacherSubjects.any(
+                                    (subject) =>
+                                        subject.id == currentSubject.id,
+                                  )) {
+                                _selectedTeacherTimetableSubjectId =
+                                    currentSubject.id;
+                              } else if (workspace.teacherSubjects.isNotEmpty) {
+                                _selectedTeacherTimetableSubjectId =
+                                    workspace.teacherSubjects.first.id;
+                              }
+                              _selectedTeacherTimetableRoom =
+                                  _teacherTimetableRoomForSession(
+                                    schedule: schedule,
+                                    sessionType: value,
+                                  );
+                            }),
+                            onSubjectChanged: (value) => setState(
+                              () => _selectedTeacherTimetableSubjectId = value,
+                            ),
+                            onRoomChanged: (value) => setState(
+                              () => _selectedTeacherTimetableRoom = value,
+                            ),
+                            onSave: () => _saveTeacherTimetableEntry(workspace),
+                          )
+                        : null,
+                    onDateChanged: (date) {
+                      setState(() {
+                        _selectedLessonDate = date;
+                        _syncTeacherTimetableEditor(workspace, date);
+                      });
+                      _refreshTargetsForSelectedLessonDate(workspace, date);
+                    },
+                  ),
                 ),
                 if (!_isLoadingSupplementalWorkspace &&
                     _supplementalWorkspaceError == null) ...[

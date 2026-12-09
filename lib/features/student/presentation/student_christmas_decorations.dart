@@ -2,7 +2,8 @@
  * WHAT: Staff-selected seasonal ornaments and gentle effects inside student cards.
  * WHY: Seasonal surprises belong throughout student cards without covering work.
  * HOW: Read the authorized student preference, reserve clear ornament space, play audio on taps,
- * and respect pause and system reduced motion. No progress or API side effects.
+ * and respect pause and system reduced motion. Approved voices default on,
+ * with no playback before a greeting. No progress or API side effects.
  */
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 import 'dart:async';
@@ -33,6 +34,7 @@ class StudentChristmasDecorations extends StatefulWidget {
     this.onTuneTap,
     this.ambient = true,
     this.animationLevel = 'calm',
+    this.approvedVoicePack = 'off',
     this.xp,
     this.completedMissions,
   });
@@ -44,6 +46,9 @@ class StudentChristmasDecorations extends StatefulWidget {
   final VoidCallback? onTuneTap;
   final bool ambient;
   final String animationLevel;
+  // WHY: Explicit staff scenes use the owner-approved bundled pack; student
+  // scenes continue to load their approval from the authorized API.
+  final String approvedVoicePack;
   final int? xp, completedMissions;
   @override
   State<StudentChristmasDecorations> createState() =>
@@ -64,7 +69,9 @@ class _StudentChristmasDecorationsState
   String _savedTheme = 'off';
   String _staffLevel = 'calm';
   String? _localLevel;
-  bool _voices = false, _effects = true;
+  // WHY: Owner-approved defaults match the controls; personal silence remains
+  // available and the greeting gesture still gates all actual voice playback.
+  bool _voices = true, _effects = true;
   ChristmasVoicePack? _voicePack;
   String _approvedVoicePack = 'off';
   bool _voiceUnlocked = false, _voiceBusy = false;
@@ -136,7 +143,8 @@ class _StudentChristmasDecorationsState
   }
 
   void _userSpeech(String text) {
-    // WHY: Unlock audio only in a trusted character greeting, after opt-in.
+    // WHY: Even with approved voices enabled by default, audio starts only
+    // after a trusted character greeting, never from page load.
     _voiceUnlocked = true;
     _bell.stopVoice();
     _voiceBusy = false;
@@ -209,6 +217,9 @@ class _StudentChristmasDecorationsState
     WidgetsBinding.instance.addObserver(this);
     _snow.addListener(_tickWorld);
     _staffLevel = widget.animationLevel;
+    if (widget.theme != null) {
+      _approvedVoicePack = widget.approvedVoicePack;
+    }
     _loadTheme();
     // WHY: Staff activation/deactivation reaches an already open student page;
     // covered routes stay quiet and no learning/session state is modified.
@@ -243,7 +254,6 @@ class _StudentChristmasDecorationsState
           _savedTheme = safeTheme;
           _staffLevel = preference.animationLevel;
           _approvedVoicePack = preference.voicePack;
-          if (_approvedVoicePack == 'off') _voices = false;
           _message = 'Little surprises are tucked around your cards.';
         });
         _updateMotion();
@@ -283,10 +293,14 @@ class _StudentChristmasDecorationsState
         firstName: widget.session?.user.name ?? '',
       );
       _applyVoicePack();
-      _voices = false;
+      _voices = true;
+      _effects = true;
+      _paused = false;
       _voiceUnlocked = false;
       _lastVoiceSerial = 0;
-      _approvedVoicePack = 'off';
+      _approvedVoicePack = widget.theme != null
+          ? widget.approvedVoicePack
+          : 'off';
       _localLevel = null;
       _bell.stop();
     }
@@ -298,6 +312,11 @@ class _StudentChristmasDecorationsState
       _savedTheme = 'off';
       _bell.stop();
       _loadTheme();
+    }
+    if (widget.theme != null &&
+        oldWidget.approvedVoicePack != widget.approvedVoicePack) {
+      _approvedVoicePack = widget.approvedVoicePack;
+      _bell.stopVoice();
     }
     _updateMotion();
     _loadAtlas();
@@ -427,8 +446,10 @@ class _StudentChristmasDecorationsState
                     style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 12),
-                  const Text(
-                    'Choose what feels comfortable. Your teacher sets the maximum animation level.',
+                  Text(
+                    widget.session?.user.role == 'teacher'
+                        ? 'Choose what feels comfortable. You can pause motion or turn sounds off.'
+                        : 'Choose what feels comfortable. Your teacher sets the maximum animation level.',
                   ),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
@@ -463,11 +484,14 @@ class _StudentChristmasDecorationsState
                           ? 'Free AI-generated recordings. Greet a character to start. No microphone.'
                           : 'An administrator can approve the free voice pack. Speech bubbles are available.',
                     ),
-                    value: _voices,
+                    value:
+                        _voices &&
+                        _approvedVoicePack == ChristmasVoicePack.version,
                     onChanged:
+                        // WHY: A preference can be changed while assets load;
+                        // playback itself still requires the approved pack.
                         _bell.supportsVoice &&
-                            _approvedVoicePack == ChristmasVoicePack.version &&
-                            _voicePack != null
+                            _approvedVoicePack == ChristmasVoicePack.version
                         ? (value) {
                             setState(() => _voices = value);
                             if (!value) _bell.stopVoice();

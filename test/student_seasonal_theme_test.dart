@@ -349,6 +349,97 @@ void main() {
     );
   }
   testWidgets(
+    'approved defaults enable voices and effects while preserving a personal mute across refresh',
+    (tester) async {
+      final api = _Api()
+        ..themes['a'] = 'christmas'
+        ..levels['a'] = 'interactive'
+        ..voices['a'] = 'kokoro-free-v1';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MediaQuery(
+              data: const MediaQueryData(disableAnimations: true),
+              child: StudentChristmasDecorations(
+                api: api,
+                session: const AuthSession(
+                  token: 'synthetic',
+                  user: AppUser(id: 'a', name: 'Learner', role: 'student'),
+                ),
+                builder: (_, header, footer) =>
+                    Column(children: [header, footer]),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Christmas world settings'));
+      await tester.pumpAndSettle();
+      final voices = find.widgetWithText(SwitchListTile, 'Character voices');
+      final effects = find.widgetWithText(SwitchListTile, 'Sound effects');
+      expect(tester.widget<SwitchListTile>(voices).value, isTrue);
+      expect(tester.widget<SwitchListTile>(effects).value, isTrue);
+      expect(
+        tester
+            .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
+            .value,
+        'interactive',
+      );
+      // WHY: Actual bundled assets load asynchronously; test the usable control,
+      // not merely its displayed value while the optional pack is loading.
+      for (
+        var i = 0;
+        i < 40 && tester.widget<SwitchListTile>(voices).onChanged == null;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+      }
+      expect(tester.widget<SwitchListTile>(voices).onChanged, isNotNull);
+      await tester.ensureVisible(voices);
+      await tester.tap(voices);
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(voices).value, isFalse);
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(voices).value, isFalse);
+      expect(api.writes, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'unapproved voices remain off despite the enabled playback default',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MediaQuery(
+              data: const MediaQueryData(disableAnimations: true),
+              child: StudentChristmasDecorations(
+                theme: 'christmas',
+                animationLevel: 'interactive',
+                builder: (_, header, footer) =>
+                    Column(children: [header, footer]),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Christmas world settings'));
+      await tester.pumpAndSettle();
+      final voices = tester.widget<SwitchListTile>(
+        find.widgetWithText(SwitchListTile, 'Character voices'),
+      );
+      expect(voices.value, isFalse);
+      expect(voices.onChanged, isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
     'an open student screen follows staff activation and off changes',
     (tester) async {
       final api = _Api();

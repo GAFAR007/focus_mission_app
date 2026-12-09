@@ -577,7 +577,67 @@ Future<void> _revealRosterControl(WidgetTester tester, Finder target) async {
 }
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    // WHY: Workspace tests exercise loading and actions, not continuous festive
+    // animation. Use the real reduced-motion path so settling stays meaningful.
+    TestWidgetsFlutterBinding.ensureInitialized()
+        .platformDispatcher
+        .accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+  });
+  tearDown(
+    () => TestWidgetsFlutterBinding.ensureInitialized().platformDispatcher
+        .clearAccessibilityFeaturesTestValue(),
+  );
+  testWidgets(
+    'teacher Christmas controls default to Interactive, free voices and effects',
+    (tester) async {
+      final api = _ControlledTeacherWorkspaceApi();
+      await _pumpTeacherScreen(tester, api);
+      api.supplementalByStudent['student-a']!.complete(
+        _supplementalFor('student-a', 'Ready'),
+      );
+      await tester.pump();
+      await tester.tap(find.byTooltip('Christmas world settings'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<DropdownButton<String>>(
+              find.descendant(
+                of: find.byType(BottomSheet),
+                matching: find.byType(DropdownButton<String>),
+              ),
+            )
+            .value,
+        'interactive',
+      );
+      expect(
+        tester
+            .widget<SwitchListTile>(
+              find.widgetWithText(SwitchListTile, 'Character voices'),
+            )
+            .value,
+        isTrue,
+      );
+      expect(
+        tester
+            .widget<SwitchListTile>(
+              find.widgetWithText(SwitchListTile, 'Sound effects'),
+            )
+            .value,
+        isTrue,
+      );
+      expect(
+        find.text(
+          'Choose what feels comfortable. You can pause motion or turn sounds off.',
+        ),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets(
     'temporary teacher logout returns without replacing student login',
     (tester) async {
