@@ -1,6 +1,27 @@
 {
-  "version": "2.33.0",
+  "version": "2.34.0",
   "releases": [
+    {
+      "version": "2.34.0",
+      "previousVersion": "2.33.0",
+      "releasedAt": "2026-12-09T04:08:56.234Z",
+      "title": "Christmas world defaults for students and teachers",
+      "changes": {
+        "new": [
+          "Teachers can use Christmas world with Interactive animations, free character voices and sound controls."
+        ],
+        "improved": [
+          "Approved student character voices and sound effects start enabled, with personal mute, pause and reduced-motion controls retained."
+        ],
+        "fixed": [
+          "Character voice preferences can be changed while recordings load."
+        ]
+      },
+      "source": {
+        "frontend": "aa376fa835d2d7c16149dd4d211fe626780283ea",
+        "backend": "a8ffeedb9c340a3f1c6c6ce874e1b5a944aad852"
+      }
+    },
     {
       "version": "2.33.0",
       "previousVersion": "2.32.0",
