@@ -425,8 +425,10 @@ class LearningProgressStrip extends StatelessWidget {
     required this.total,
     required this.current,
     this.noun = 'questions',
+    this.questionStatuses,
   });
   final String label, noun;
+  final List<({String label, Color color})>? questionStatuses;
   final int completed, total, current;
   @override
   Widget build(BuildContext context) {
@@ -482,31 +484,50 @@ class LearningProgressStrip extends StatelessWidget {
     final numberButtons = Wrap(
       spacing: 6,
       runSpacing: 6,
-      children: List.generate(
-        total,
-        (i) => Container(
-          width: 34,
-          height: 34,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: i == current
-                ? LearningColors.primary(context)
-                : LearningColors.surface(context),
-            border: Border.all(color: LearningColors.border(context)),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Text(
-            '${i + 1}',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: i == current
-                  ? Colors.white
-                  : LearningColors.muted(context),
+      children: List.generate(total, (i) {
+        final statuses = questionStatuses;
+        final status = statuses != null && i < statuses.length
+            ? statuses[i]
+            : null;
+        final isCurrent = i == current;
+        return Semantics(
+          label: status == null ? null : 'Question ${i + 1}, ${status.label}',
+          selected: status == null ? null : isCurrent,
+          excludeSemantics: status != null,
+          child: Container(
+            key: status == null ? null : ValueKey('paper-progress-number-$i'),
+            width: 34,
+            height: 34,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color:
+                  status?.color ??
+                  (isCurrent
+                      ? LearningColors.primary(context)
+                      : LearningColors.surface(context)),
+              border: Border.all(
+                color: status != null && isCurrent
+                    ? LearningColors.primary(context)
+                    : LearningColors.border(context),
+                width: status != null && isCurrent ? 3 : 1,
+              ),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              '${i + 1}',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: status != null
+                    ? const Color(0xFF182536)
+                    : isCurrent
+                    ? Colors.white
+                    : LearningColors.muted(context),
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      }),
     );
     // WHY: Long papers keep a single calm number strip instead of a wall of
     // numbers; the full question navigator remains available on their screen.

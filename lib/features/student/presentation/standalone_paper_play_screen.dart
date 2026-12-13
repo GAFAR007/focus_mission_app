@@ -783,9 +783,47 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
     return latestSession.status.trim().toLowerCase() == 'reset_by_teacher';
   }
 
+  ({String label, Color color}) _questionStatus(int index) {
+    final itemResponse = _responseFor(index);
+    final answered = itemResponse == null
+        ? false
+        : itemResponse.itemType.trim().toUpperCase() == 'OBJECTIVE'
+        ? itemResponse.selectedOptionIndex >= 0
+        : itemResponse.textAnswer.trim().isNotEmpty;
+    final flagged = itemResponse?.flagged == true;
+    // WHY: Flagging takes priority; selection uses an outline
+    // so visiting a question never hides its answer status.
+    final correctness =
+        answered && itemResponse.itemType.trim().toUpperCase() == 'OBJECTIVE'
+        ? itemResponse.isCorrect
+        : null;
+    final label = flagged
+        ? 'flagged'
+        : correctness == true
+        ? 'correct'
+        : correctness == false
+        ? 'incorrect'
+        : answered
+        ? 'saved, not marked'
+        : 'unanswered';
+    final color = flagged
+        ? const Color(0xFFFFD8A8)
+        : correctness == true
+        ? const Color(0xFFE8FFF0)
+        : correctness == false
+        ? const Color(0xFFFFDAD6)
+        : answered
+        ? const Color(0xFFE3ECFF)
+        : Colors.white.withValues(alpha: 0.92);
+    return (label: label, color: color);
+  }
+
   Future<bool> _handleBackNavigation() async {
     if (!_isSessionActive) {
       return true;
+    }
+    if (_paper?.allowExitAndResume == true) {
+      return _flushTextAnswers();
     }
     await _recordIntegrityEvent('manual_back_attempt');
     if (!mounted) {
@@ -812,11 +850,10 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
     // timer, autosave, focus monitoring and server-owned sitting lifecycle.
     return PopScope(
       canPop: !_isSessionActive,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) {
-          return;
+      onPopInvokedWithResult: (didPop, _) async {
+        if (!didPop && await _handleBackNavigation() && context.mounted) {
+          Navigator.of(context).pop();
         }
-        _handleBackNavigation();
       },
       child: FocusScaffold(
         onBack: () async {
@@ -1029,6 +1066,7 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
                 total: paper.items.length,
                 current: _currentIndex,
                 noun: 'questions',
+                questionStatuses: List.generate(_totalItems, _questionStatus),
               ),
               if (_sessionMessage.isNotEmpty) ...[
                 SoftPanel(child: Text(_sessionMessage)),
@@ -1478,48 +1516,11 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
                                 children: List<Widget>.generate(_totalItems, (
                                   index,
                                 ) {
-                                  final itemResponse = _responseFor(index);
-                                  final answered = itemResponse == null
-                                      ? false
-                                      : itemResponse.itemType
-                                                .trim()
-                                                .toUpperCase() ==
-                                            'OBJECTIVE'
-                                      ? itemResponse.selectedOptionIndex >= 0
-                                      : itemResponse.textAnswer
-                                            .trim()
-                                            .isNotEmpty;
-                                  final flagged = itemResponse?.flagged == true;
-                                  // WHY: Flagging takes priority; selection uses an outline
-                                  // so visiting a question never hides its answer status.
-                                  final correctness =
-                                      answered &&
-                                          itemResponse.itemType
-                                                  .trim()
-                                                  .toUpperCase() ==
-                                              'OBJECTIVE'
-                                      ? itemResponse.isCorrect
-                                      : null;
-                                  final status = flagged
-                                      ? 'flagged'
-                                      : correctness == true
-                                      ? 'correct'
-                                      : correctness == false
-                                      ? 'incorrect'
-                                      : answered
-                                      ? 'saved, not marked'
-                                      : 'unanswered';
-                                  final statusColor = flagged
-                                      ? const Color(0xFFFFD8A8)
-                                      : correctness == true
-                                      ? const Color(0xFFE8FFF0)
-                                      : correctness == false
-                                      ? const Color(0xFFFFDAD6)
-                                      : answered
-                                      ? const Color(0xFFE3ECFF)
-                                      : Colors.white.withValues(alpha: 0.92);
+                                  final (:label, :color) = _questionStatus(
+                                    index,
+                                  );
                                   return Semantics(
-                                    label: 'Question ${index + 1}, $status',
+                                    label: 'Question ${index + 1}, $label',
                                     selected: index == _currentIndex,
                                     child: InkWell(
                                       borderRadius: BorderRadius.circular(20),
@@ -1536,7 +1537,7 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
                                           minHeight: 72,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: statusColor,
+                                          color: color,
                                           borderRadius: BorderRadius.circular(
                                             20,
                                           ),
@@ -1581,7 +1582,7 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
                                                   ),
                                                   const SizedBox(height: 4),
                                                   Text(
-                                                    '${_paperQuestionTypeLabel(paper.items[index].itemType)} · $status',
+                                                    '${_paperQuestionTypeLabel(paper.items[index].itemType)} · $label',
                                                     style: Theme.of(
                                                       context,
                                                     ).textTheme.bodySmall,
@@ -1591,9 +1592,9 @@ class _StandalonePaperPlayScreenState extends State<StandalonePaperPlayScreen>
                                             ),
                                             const SizedBox(width: 6),
                                             Icon(
-                                              flagged
+                                              label == 'flagged'
                                                   ? Icons.flag_outlined
-                                                  : answered
+                                                  : label != 'unanswered'
                                                   ? Icons.check_circle_outline
                                                   : Icons.circle_outlined,
                                               size: 18,

@@ -305,21 +305,36 @@ class FocusMissionApi {
   }
 
   Future<StudentSeasonalPreference> fetchStudentSeasonalPreference({
-    required String token, required String studentId,
-  }) async => StudentSeasonalPreference.fromJson(await _requestJson(
-    'GET', '/auth/students/$studentId/seasonal-theme', token: token,
-  ));
+    required String token,
+    required String studentId,
+  }) async => StudentSeasonalPreference.fromJson(
+    await _requestJson(
+      'GET',
+      '/auth/students/$studentId/seasonal-theme',
+      token: token,
+    ),
+  );
 
   Future<StudentSeasonalPreference> saveStudentSeasonalPreference({
-    required String token, required String studentId, required String theme,
+    required String token,
+    required String studentId,
+    required String theme,
     required String animationLevel,
     String? voicePack,
   }) async {
     // WHY: The server owns the staff ceiling; a learner may only reduce motion.
-    return StudentSeasonalPreference.fromJson(await _requestJson(
-      'PATCH', '/auth/students/$studentId/seasonal-theme', token: token,
-      body: {'theme': theme, 'animationLevel': animationLevel, 'voicePack': ?voicePack},
-    ));
+    return StudentSeasonalPreference.fromJson(
+      await _requestJson(
+        'PATCH',
+        '/auth/students/$studentId/seasonal-theme',
+        token: token,
+        body: {
+          'theme': theme,
+          'animationLevel': animationLevel,
+          'voicePack': ?voicePack,
+        },
+      ),
+    );
   }
 
   Future<List<StudentSummary>> fetchStudents({required String token}) async {
@@ -2372,6 +2387,23 @@ class FocusMissionApi {
       },
     );
 
+    return StandalonePaperDraft.fromJson(
+      (json['paper'] as Map<dynamic, dynamic>? ?? const {})
+          .cast<String, dynamic>(),
+    );
+  }
+
+  Future<StandalonePaperDraft> setStandalonePaperExitAndResume({
+    required String token,
+    required String paperId,
+    required bool allowExitAndResume,
+  }) async {
+    final json = await _requestJson(
+      'PATCH',
+      '/teacher/standalone-papers/$paperId',
+      token: token,
+      body: {'allowExitAndResume': allowExitAndResume},
+    );
     return StandalonePaperDraft.fromJson(
       (json['paper'] as Map<dynamic, dynamic>? ?? const {})
           .cast<String, dynamic>(),

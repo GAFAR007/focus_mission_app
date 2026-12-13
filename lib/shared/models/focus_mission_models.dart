@@ -2354,6 +2354,7 @@ class StandalonePaperPlayerPaper {
     required this.sourceUnitText,
     required this.targetDate,
     required this.durationMinutes,
+    this.allowExitAndResume = false,
     required this.subject,
     required this.items,
   });
@@ -2366,6 +2367,7 @@ class StandalonePaperPlayerPaper {
   final String sourceUnitText;
   final String targetDate;
   final int durationMinutes;
+  final bool allowExitAndResume;
   final MissionSubject? subject;
   final List<StandalonePaperPlayerItem> items;
 
@@ -2381,6 +2383,7 @@ class StandalonePaperPlayerPaper {
       sourceUnitText: (json['sourceUnitText'] ?? '').toString(),
       targetDate: (json['targetDate'] ?? '').toString(),
       durationMinutes: _asInt(json['durationMinutes']),
+      allowExitAndResume: json['allowExitAndResume'] == true,
       subject: _asNullableMap(json['subject']) == null
           ? null
           : MissionSubject.fromJson(_asMap(json['subject'])),

@@ -453,8 +453,22 @@ void main() {
           expect(find.byType(LearningBrandBar), findsOneWidget);
           expect(find.textContaining('Time left'), findsOneWidget);
           await _capture(tester, '$name-overview');
+          Color? questionColor(int index) =>
+              (tester
+                          .widget<Container>(
+                            find.byKey(
+                              ValueKey('paper-progress-number-$index'),
+                            ),
+                          )
+                          .decoration
+                      as BoxDecoration)
+                  .color;
+          expect(questionColor(0), Colors.white.withValues(alpha: 0.92));
+          await _tap(tester, 'Hide all prices');
+          expect(questionColor(0), const Color(0xFFFFDAD6));
           await _tap(tester, 'Order from home');
           expect(api.saved[0]!['selectedOptionIndex'], 0);
+          expect(questionColor(0), const Color(0xFFE8FFF0));
           await _capture(tester, '$name-objective');
           await _tap(tester, 'Flag question');
           expect(api.saved[0]!['flagged'], true);

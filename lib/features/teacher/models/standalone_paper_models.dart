@@ -138,6 +138,7 @@ class StandalonePaperDraft {
     required this.status,
     required this.targetDate,
     required this.durationMinutes,
+    this.allowExitAndResume = false,
     required this.createdAt,
     required this.updatedAt,
     required this.publishedAt,
@@ -163,6 +164,7 @@ class StandalonePaperDraft {
   final String status;
   final String targetDate;
   final int durationMinutes;
+  final bool allowExitAndResume;
   final DateTime? createdAt;
   final DateTime? updatedAt;
   final DateTime? publishedAt;
@@ -207,6 +209,7 @@ class StandalonePaperDraft {
       status: (json['status'] ?? '').toString(),
       targetDate: (json['targetDate'] ?? '').toString(),
       durationMinutes: _asInt(json['durationMinutes']),
+      allowExitAndResume: json['allowExitAndResume'] == true,
       createdAt: _asDateTime(json['createdAt']),
       updatedAt: _asDateTime(json['updatedAt']),
       publishedAt: _asDateTime(json['publishedAt']),

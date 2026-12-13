@@ -985,6 +985,7 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
   bool _isRefreshingSession = false;
   bool _isResettingSession = false;
   bool _isReinstating = false;
+  bool _allowExitAndResume = false;
   bool _isScoringSession = false;
   bool _bulkPublished = false;
   String? _pendingImportKind;
@@ -1201,6 +1202,7 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
     _teacherNoteController.text = paper.teacherNote;
     _unitTextController.text = paper.sourceUnitText;
     _durationController.text = paper.durationMinutes.toString();
+    _allowExitAndResume = paper.allowExitAndResume;
     _activePaperId = paper.id;
     _latestSession = null;
     if (clearImportState) {
@@ -2023,6 +2025,24 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
 
   Future<void> _refreshLatestSession() async {
     await _loadLatestSessionForPaper(_activePaperId, showBusy: true);
+  }
+
+  Future<void> _setExitAndResume(bool allowed) async {
+    if (_isWorking || _activePaperId.isEmpty) return;
+    setState(() => _isReinstating = true);
+    try {
+      final paper = await _api.setStandalonePaperExitAndResume(
+        token: widget.session.token,
+        paperId: _activePaperId,
+        allowExitAndResume: allowed,
+      );
+      if (!mounted) return;
+      setState(() => _allowExitAndResume = paper.allowExitAndResume);
+    } catch (error) {
+      if (mounted) setState(() => _errorMessage = error.toString());
+    } finally {
+      if (mounted) setState(() => _isReinstating = false);
+    }
   }
 
   Future<void> _reinstatePaper() async {
@@ -2886,6 +2906,13 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
     spacing: 12,
     runSpacing: 12,
     children: [
+      FilterChip(
+        label: const Text('Allow exit and resume'),
+        tooltip:
+            'This student can leave and resume saved work. Timers keep running.',
+        selected: _allowExitAndResume,
+        onSelected: isBusy ? null : _setExitAndResume,
+      ),
       FilledButton.icon(
         onPressed: isBusy || !isPublished ? null : _reinstatePaper,
         icon: const Icon(Icons.play_arrow_rounded),
@@ -4072,6 +4099,43 @@ class _StandaloneSessionPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final latestSession = session;
+    final byIndex = {
+      for (final response
+          in latestSession?.responses ??
+              const <StandalonePaperSessionResponse>[])
+        response.itemIndex: response,
+    };
+    final statuses = List.generate(latestSession?.totalItems ?? 0, (index) {
+      final response = byIndex[index];
+      if (response?.isCorrect == true) {
+        return (label: 'correct', color: const Color(0xFFE8FFF0));
+      }
+      if (response?.isCorrect == false) {
+        return (label: 'incorrect', color: const Color(0xFFFFDAD6));
+      }
+      final answered =
+          response != null &&
+          (response.selectedOptionIndex >= 0 ||
+              response.textAnswer.trim().isNotEmpty);
+      if (answered) {
+        return (
+          label: response.teacherScorePercent == null
+              ? 'saved, not marked'
+              : 'written, marked',
+          color: const Color(0xFFE3ECFF),
+        );
+      }
+      return (label: 'unanswered', color: Colors.white.withValues(alpha: 0.92));
+    });
+    final correct = statuses
+        .where((status) => status.label == 'correct')
+        .length;
+    final incorrect = statuses
+        .where((status) => status.label == 'incorrect')
+        .length;
+    final unanswered = statuses
+        .where((status) => status.label == 'unanswered')
+        .length;
     final theoryResponses =
         (latestSession?.responses ?? const <StandalonePaperSessionResponse>[])
             .where(
@@ -4128,6 +4192,22 @@ class _StandaloneSessionPanel extends StatelessWidget {
           ),
           if (latestSession != null) ...[
             const SizedBox(height: AppSpacing.item),
+            if (statuses.isNotEmpty) ...[
+              Text(
+                'Objective answers: $correct correct · $incorrect incorrect. '
+                '$unanswered unanswered across the paper.',
+                key: const ValueKey('teacher-paper-answer-counts'),
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: 8),
+              LearningProgressStrip(
+                label: 'Question',
+                completed: latestSession.answeredCount,
+                total: statuses.length,
+                current: latestSession.currentItemIndex,
+                questionStatuses: statuses,
+              ),
+            ],
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(AppSpacing.item),
