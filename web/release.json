@@ -1,6 +1,26 @@
 {
-  "version": "2.35.0",
+  "version": "2.36.0",
   "releases": [
+    {
+      "version": "2.36.0",
+      "previousVersion": "2.35.0",
+      "releasedAt": "2026-12-13T23:36:19.541Z",
+      "title": "Test and exam accessibility and feedback",
+      "changes": {
+        "new": [
+          "Teachers can allow a student to leave and resume an individual test or exam without a page-leave lock.",
+          "Teachers can see correct, incorrect and unanswered totals beside the question numbers."
+        ],
+        "improved": [
+          "Numbered question indicators use the same colours as the question navigator."
+        ],
+        "fixed": []
+      },
+      "source": {
+        "frontend": "4c072ad1a52d62604723ea166f46f1bb960736f7",
+        "backend": "1b071c8f97159b14b4c19bd6b451d0bb2c23fd46"
+      }
+    },
     {
       "version": "2.35.0",
       "previousVersion": "2.34.0",
