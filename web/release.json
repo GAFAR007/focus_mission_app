@@ -1,6 +1,23 @@
 {
-  "version": "2.36.0",
+  "version": "2.37.0",
   "releases": [
+    {
+      "version": "2.37.0",
+      "previousVersion": "2.36.0",
+      "releasedAt": "2026-12-14T00:40:31.328Z",
+      "title": "Bulk pictures for teacher drafts",
+      "changes": {
+        "new": [
+          "Teachers can add question pictures to an unpublished test draft in one guarded batch."
+        ],
+        "improved": [],
+        "fixed": []
+      },
+      "source": {
+        "frontend": "a453de10768c78c9f07f8c689d22939ab91ad578",
+        "backend": "1098fc9e6f993a6e650e8f9c318bb80908d60ad3"
+      }
+    },
     {
       "version": "2.36.0",
       "previousVersion": "2.35.0",
