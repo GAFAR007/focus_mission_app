@@ -1,6 +1,27 @@
 {
-  "version": "2.37.0",
+  "version": "2.38.0",
   "releases": [
+    {
+      "version": "2.38.0",
+      "previousVersion": "2.37.0",
+      "releasedAt": "2026-12-17T04:09:38.359Z",
+      "title": "Printable student progress and results",
+      "changes": {
+        "new": [
+          "Teachers can print saved Test and Exam progress, download submitted results before or after marking, and print blank worksheets for papers not yet started."
+        ],
+        "improved": [
+          "Student worksheets preserve saved answers, original questions and pictures, with checkboxes and writing space for unfinished work."
+        ],
+        "fixed": [
+          "Student delivery and downloads verify the same learner, paper and attempt, and ignore stale selection responses."
+        ]
+      },
+      "source": {
+        "frontend": "3072f3ce3bd6de27895c6f09fa9f5638be3db688",
+        "backend": "c818d5fc143e5c724b547a076810d1712b00b8d6"
+      }
+    },
     {
       "version": "2.37.0",
       "previousVersion": "2.36.0",
