@@ -2472,6 +2472,40 @@ class FocusMissionApi {
     );
   }
 
+  Future<List<int>> downloadStandaloneStudentResult({
+    required String token,
+    required String studentId,
+    required String paperId,
+    required String sessionId,
+    bool progress = false,
+    bool blank = false,
+  }) async {
+    final response = await _client.get(
+      Uri.parse(
+        '${ApiConfig.baseUrl}/teacher/standalone-papers/$paperId/students/$studentId/${blank ? 'blank-worksheet.pdf' : 'attempts/$sessionId/${progress ? 'progress' : 'result'}.pdf'}',
+      ),
+      headers: {'Authorization': 'Bearer $token'},
+    );
+    if (response.statusCode != 200) {
+      var message = 'Student result download failed. Please refresh and retry.';
+      try {
+        message = (jsonDecode(response.body)['message'] ?? message).toString();
+      } catch (_) {}
+      throw FocusMissionApiException(message);
+    }
+    // WHY: An error page must never be saved as a PDF.
+    if (response.headers['content-type']?.split(';').first !=
+            'application/pdf' ||
+        response.bodyBytes.length < 5 ||
+        ascii.decode(response.bodyBytes.take(5).toList(), allowInvalid: true) !=
+            '%PDF-') {
+      throw FocusMissionApiException(
+        'The result PDF was incomplete. Please retry.',
+      );
+    }
+    return response.bodyBytes;
+  }
+
   Future<StandalonePaperSessionState?> fetchLatestStandalonePaperSession({
     required String token,
     required String paperId,

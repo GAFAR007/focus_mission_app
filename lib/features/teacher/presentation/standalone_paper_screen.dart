@@ -13,6 +13,8 @@
 // ignore_for_file: dangling_library_doc_comments, slash_for_doc_comments
 
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import '../../../core/utils/download_binary_file.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -983,6 +985,8 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
   bool _isImporting = false;
   bool _isPublishing = false;
   bool _isRefreshingSession = false;
+  bool _isDownloadingResult = false;
+  int _sessionRequest = 0;
   bool _isResettingSession = false;
   bool _isReinstating = false;
   bool _allowExitAndResume = false;
@@ -1205,6 +1209,7 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
     _allowExitAndResume = paper.allowExitAndResume;
     _activePaperId = paper.id;
     _latestSession = null;
+    _isRefreshingSession = false;
     if (clearImportState) {
       _uploadedDraft = null;
       _importReadiness = null;
@@ -1946,6 +1951,7 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
     String paperId, {
     bool showBusy = false,
   }) async {
+    final request = ++_sessionRequest;
     final normalizedPaperId = paperId.trim();
     if (normalizedPaperId.isEmpty) {
       if (mounted) {
@@ -1958,7 +1964,7 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
       return;
     }
 
-    if (showBusy && mounted) {
+    if (mounted) {
       setState(() => _isRefreshingSession = true);
     }
 
@@ -1968,21 +1974,27 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
         paperId: normalizedPaperId,
       );
 
-      if (!mounted || _activePaperId != normalizedPaperId) {
+      if (!mounted ||
+          request != _sessionRequest ||
+          _activePaperId != normalizedPaperId) {
         return;
       }
 
       setState(() {
-        _latestSession = session;
+        _latestSession = session?.paperId == normalizedPaperId ? session : null;
       });
       _syncTheoryReviewControllers();
     } catch (error) {
-      if (!mounted || _activePaperId != normalizedPaperId) {
+      if (!mounted ||
+          request != _sessionRequest ||
+          _activePaperId != normalizedPaperId) {
         return;
       }
       setState(() => _errorMessage = error.toString());
     } finally {
-      if (showBusy && mounted && _activePaperId == normalizedPaperId) {
+      if (mounted &&
+          request == _sessionRequest &&
+          _activePaperId == normalizedPaperId) {
         setState(() => _isRefreshingSession = false);
       }
     }
@@ -2020,6 +2032,63 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
         .toList(growable: false);
     for (final index in staleIndexes) {
       _theoryReviewControllers.remove(index)?.dispose();
+    }
+  }
+
+  Future<void> _downloadStudentResult({
+    bool progress = false,
+    bool blank = false,
+  }) async {
+    final sitting = _latestSession;
+    final paperId = _activePaperId;
+    if ((!blank && (sitting == null || sitting.paperId != paperId)) ||
+        _isDownloadingResult) {
+      return;
+    }
+    setState(() => _isDownloadingResult = true);
+    try {
+      final bytes = await _api.downloadStandaloneStudentResult(
+        token: widget.session.token,
+        studentId: _primaryStudent.id,
+        paperId: paperId,
+        sessionId: sitting?.id ?? '',
+        progress: progress,
+        blank: blank,
+      );
+      // WHY: A completed request for a previous selection must not download silently.
+      if (!mounted ||
+          _activePaperId != paperId ||
+          _latestSession?.id != sitting?.id) {
+        return;
+      }
+      final name =
+          '${blank
+                  ? 'blank'
+                  : progress
+                  ? 'progress'
+                  : 'result'}-${_primaryStudent.name}-${_titleController.text}-attempt-${sitting?.attemptNumber ?? 'not-started'}-${sitting?.id ?? paperId}'
+              .replaceAll(RegExp(r'[^a-zA-Z0-9_-]+'), '-');
+      if (kIsWeb) {
+        await downloadBinaryFile(
+          fileName: '$name.pdf',
+          bytes: Uint8List.fromList(bytes),
+          mimeType: 'application/pdf',
+        );
+      } else {
+        await FilePicker.platform.saveFile(
+          dialogTitle: 'Save student result',
+          fileName: '$name.pdf',
+          type: FileType.custom,
+          allowedExtensions: ['pdf'],
+          bytes: Uint8List.fromList(bytes),
+        );
+      }
+    } catch (error) {
+      if (mounted && _activePaperId == paperId) {
+        setState(() => _errorMessage = error.toString());
+      }
+    } finally {
+      if (mounted) setState(() => _isDownloadingResult = false);
     }
   }
 
@@ -3209,6 +3278,15 @@ class _StandalonePaperScreenState extends State<StandalonePaperScreen> {
               itemEditors: _itemEditors,
               reviewControllers: _theoryReviewControllers,
               onSaveReview: _scoreLatestSession,
+              onDownload: _isDownloadingResult || _isRefreshingSession
+                  ? null
+                  : _downloadStudentResult,
+              onPrintProgress: _isDownloadingResult || _isRefreshingSession
+                  ? null
+                  : () => _downloadStudentResult(progress: true),
+              onBlank: _isDownloadingResult || _isRefreshingSession
+                  ? null
+                  : () => _downloadStudentResult(progress: true, blank: true),
             ),
           ),
         if (_importReadiness != null)
@@ -4085,6 +4163,9 @@ class _StandaloneSessionPanel extends StatelessWidget {
     required this.itemEditors,
     required this.reviewControllers,
     required this.onSaveReview,
+    required this.onDownload,
+    required this.onPrintProgress,
+    required this.onBlank,
   });
 
   final String paperLabel;
@@ -4095,6 +4176,9 @@ class _StandaloneSessionPanel extends StatelessWidget {
   final List<_StandalonePaperItemController> itemEditors;
   final Map<int, _TheoryReviewController> reviewControllers;
   final VoidCallback onSaveReview;
+  final VoidCallback? onDownload;
+  final VoidCallback? onPrintProgress;
+  final VoidCallback? onBlank;
 
   @override
   Widget build(BuildContext context) {
@@ -4168,6 +4252,12 @@ class _StandaloneSessionPanel extends StatelessWidget {
             spacing: 10,
             runSpacing: 10,
             children: [
+              if (latestSession == null && isPublished)
+                OutlinedButton.icon(
+                  onPressed: onBlank,
+                  icon: const Icon(Icons.print_outlined),
+                  label: const Text('Print blank worksheet (not started)'),
+                ),
               _InfoPill(label: isPublished ? 'Published' : 'Draft only'),
               _InfoPill(label: sessionTypeLabel),
               if (latestSession != null) ...[
@@ -4192,6 +4282,27 @@ class _StandaloneSessionPanel extends StatelessWidget {
           ),
           if (latestSession != null) ...[
             const SizedBox(height: AppSpacing.item),
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: onPrintProgress,
+                  icon: const Icon(Icons.print_outlined),
+                  label: const Text('Print student progress'),
+                ),
+                if ([
+                      'submitted',
+                      'time_expired',
+                    ].contains(latestSession.status) &&
+                    latestSession.submittedAt != null)
+                  FilledButton.icon(
+                    onPressed: onDownload,
+                    icon: const Icon(Icons.download_rounded),
+                    label: const Text('Download student result'),
+                  ),
+              ],
+            ),
             if (statuses.isNotEmpty) ...[
               Text(
                 'Objective answers: $correct correct · $incorrect incorrect. '
@@ -4216,6 +4327,7 @@ class _StandaloneSessionPanel extends StatelessWidget {
                 borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
               ),
               child: Text(
+                'Latest attempt ${latestSession.attemptNumber} | ${latestSession.id}\n'
                 'Started: ${_formatStandaloneDateTime(latestSession.startedAt)}\n'
                 'Submitted: ${_formatStandaloneDateTime(latestSession.submittedAt)}\n'
                 'Last heartbeat: ${_formatStandaloneDateTime(latestSession.lastHeartbeatAt)}',
